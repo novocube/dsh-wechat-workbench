@@ -1,0 +1,3 @@
+- insert:
+    - id: wechat-workbench
+      name: '@novocube/dsh-wechat-workbench'

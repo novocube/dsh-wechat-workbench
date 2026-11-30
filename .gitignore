@@ -1,0 +1,15 @@
+node_modules/
+*.tgz
+.DS_Store
+
+# Local secrets and machine-specific configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local QA evidence may include drafts and machine information
+/docs/qa-*/
+*.log
+coverage/

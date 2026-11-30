@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "WeChat article workbench",
+    "description": "A light editorial studio with source links, topic briefs, style and audience choices, editable articles and AI revisions. Configure Ark Plan or OpenAI/Anthropic compatible APIs and image generation. Tokens are stored separately in DSH and retained across updates; Token inputs support show/hide. Copy and download for manual WeChat handoff; no publishing."
+  }
+}
