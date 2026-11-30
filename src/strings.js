@@ -203,6 +203,23 @@ Object.assign(zh,{
 Object.assign(en,{
   editHistory:'Edit history',undoEdit:'Undo',redoEdit:'Redo',uploadMorePhotos:'Upload more article images',uploadManyPhotos:'Upload multiple article images',photoCount:'Article images {count}/12',extraPhoto:'Article image {index}',replaceExtraPhoto:'Replace article image {index}',extraPhotoPosition:'Position of article image {index}',animationStyle:'Multiple text or image slides',animationHint:'Use 2–8 text or image slides, choose a style and hold duration, then generate a real looping GIF.',animationAlt:'Carousel GIF below the title',carouselMode:'Content',carouselText:'Text slides',carouselImages:'Image slides',carouselStyle:'Style',carouselHold:'Hold duration',carousel_minimal:'Minimal white',carousel_editorial:'Light editorial',carousel_midnight:'Midnight blue',carouselLine:'Line {index}',removeCarouselLine:'Remove line {index}',addCarouselLine:'Add a line',uploadCarouselImages:'Upload carousel images',carouselMaxImages:'At most 8 carousel images.',carouselCaption:'Caption {index} (optional)',removeCarouselImage:'Remove carousel image {index}',carouselImageHint:'2–8 PNG/JPEG/WebP files, up to 8 MiB each. Reorder slides; images keep their full aspect ratio.',animationNeedsLines:'Enter 2–8 lines or upload images before generating a GIF.',resultEditHint:'Edit text, tables and images. Undo/redo with Cmd/Ctrl+Z. Save applies text and media together; cancel restores the article.',bodyHelp:'Supports headings, paragraphs, lists, quotes, bold and Markdown tables. HTML does not execute and remote images do not load.',
 });
+Object.assign(zh,{
+  imageBackend:'图片后端',imageBackendComfy:'ComfyUI 集群网关（与媒体工作台同一方法，推荐）',imageBackendOpenAI:'OpenAI Images 兼容接口',
+  imageGatewayHint:'提交 ComfyUI 文生图任务到集群网关，自动排队、生成并取回图片；Token 与根证书留空即用集群默认权限，网关不可达时可切换到 OpenAI Images 后端。',
+  imageGateway:'图片网关地址',gatewayToken:'网关 Token',gatewayTokenPlaceholder:'留空使用集群默认权限，填写后保存到 DSH',
+  imageEngine:'图片引擎','engine_qwen21-turbo':'Qwen-Image 2.1 Turbo · 最快','engine_qwen21':'Qwen-Image 2.1 精绘 · 细节','engine_h3-image':'MiniMax H3-Image · 中文字/4K','engine_zimage-turbo':'Z-Image Turbo · 轻量',
+  imageAspect:'图片画幅',imageCaPath:'集群根证书路径（选填）',imageCaPlaceholder:'网关证书不受信任时填写根证书文件路径',
+  gatewayOnline:'图片网关可用 · {count} 个实例',gatewayOffline:'图片网关暂不可用：{detail}，可检查网关地址或切换图片后端',
+});
+Object.assign(en,{
+  imageBackend:'Image backend',imageBackendComfy:'ComfyUI cluster gateway (same as Media Workbench, recommended)',imageBackendOpenAI:'OpenAI Images compatible API',
+  imageGatewayHint:'Submits ComfyUI text-to-image jobs to the cluster gateway, then queues, generates and fetches the result automatically. Leave Token and CA path blank to use the cluster default access; switch to the OpenAI Images backend when the gateway is unreachable.',
+  imageGateway:'Gateway URL',gatewayToken:'Gateway Token',gatewayTokenPlaceholder:'Blank uses cluster default access; entered values are stored in DSH',
+  imageEngine:'Image engine','engine_qwen21-turbo':'Qwen-Image 2.1 Turbo · fastest','engine_qwen21':'Qwen-Image 2.1 · detailed','engine_h3-image':'MiniMax H3-Image · Chinese text/4K','engine_zimage-turbo':'Z-Image Turbo · lightweight',
+  imageAspect:'Image aspect',imageCaPath:'Cluster CA path (optional)',imageCaPlaceholder:'Path to the cluster root CA when the gateway certificate is untrusted',
+  gatewayOnline:'Image gateway online · {count} instances',gatewayOffline:'Image gateway unavailable: {detail}. Check the gateway URL or switch image backend.',
+});
+
 export const dictionaries = { zh, en };
 export const examples = {
   zh: {

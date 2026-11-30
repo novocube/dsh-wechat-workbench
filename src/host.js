@@ -51,7 +51,7 @@ export function createHandler(ctx, fetcher = safeFetch, vault = createVault(ctx.
         } catch (error) {
           // Only authored errors and bounded, sanitized provider details may be returned.
           const message = error instanceof Error && /^(请|方舟|Base URL|Anthropic|Token|模型|配图|图片|仅|服务|不支持|改稿|已保存|DSH)/.test(error.message) ? error.message : '模型调用失败，请检查配置与网络后重试。';
-          const tokens = [body.config?.token, body.config?.imageToken, effectiveConfig?.token, effectiveConfig?.imageToken].filter(x => typeof x === 'string' && x);
+          const tokens = [body.config?.token, body.config?.imageToken, body.config?.imageGatewayToken, effectiveConfig?.token, effectiveConfig?.imageToken, effectiveConfig?.imageGatewayToken].filter(x => typeof x === 'string' && x);
           reply(400, { error: signal.aborted ? '请求已取消或超时，请重试。' : tokens.some(token => message.includes(token)) ? '模型调用失败，请检查配置后重试。' : message });
         }
       } catch { reply(500, { error: 'DSH 模型服务暂不可用，请稍后重试。' }); }

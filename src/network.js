@@ -9,13 +9,16 @@ export function publicAddress(address) {
   }
   return isIP(address) === 6 && /^[23][0-9a-f]{0,3}:/i.test(address);
 }
+/** 公司平台域名（api / comfy-gw 等）：精确白名单，默认平台地址在本部署环境解析到集群内网地址。只匹配主机名，IP 字面量不走白名单。 */
+const PLATFORM_DOMAIN = 'novocube.internal';
+const isPlatformHost = host => host === PLATFORM_DOMAIN || host.endsWith(`.${PLATFORM_DOMAIN}`);
 /** Resolve once, reject private addresses and pin the checked address for the TLS connection. */
 export async function safeFetch(url, options = {}) {
   const parsed = new URL(url);
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('仅允许公开 HTTPS 地址。');
   const host = parsed.hostname.replace(/^\[|\]$/g, '');
   const addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true });
-  if (!addresses.length || addresses.some(x => !publicAddress(x.address))) throw new Error('不支持内网或本地地址。');
+  if (!addresses.length || (!isPlatformHost(host) && addresses.some(x => !publicAddress(x.address)))) throw new Error('不支持内网或本地地址。');
   options.signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const req = request(parsed, {

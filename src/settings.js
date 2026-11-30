@@ -1,6 +1,8 @@
 export const ARK_BASE = 'https://ark.cn-beijing.volces.com/api/plan/v3';
+export const NOVOCUBE_API_BASE = 'https://api.novocube.internal/v1';
+export const COMFY_GATEWAY_BASE = 'https://comfy-gw.novocube.internal';
 export const CONFIG_KEY = 'novocube.wechat-workbench.settings.v2';
-export const DEFAULT_CONFIG = Object.freeze({ protocol: 'openai', baseURL: ARK_BASE, model: 'deepseek-v4.1-flash-economy', token: '', anthropicVersion: '2023-06-01', imageBaseURL: ARK_BASE, imageModel: 'doubao-seedream-5.5', imageToken: '', imageSize: '2K', tokenSaved: false, imageTokenSaved: false });
+export const DEFAULT_CONFIG = Object.freeze({ protocol: 'openai', baseURL: NOVOCUBE_API_BASE, model: 'qwen3.8-27b', token: '', anthropicVersion: '2023-06-01', imageBackend: 'comfyui', imageGateway: COMFY_GATEWAY_BASE, imageGatewayToken: '', imageGatewayCaPath: '', imageEngine: 'qwen21-turbo', imageAspect: '1:1', imageBaseURL: ARK_BASE, imageModel: 'doubao-seedream-5.5', imageToken: '', imageSize: '2K', tokenSaved: false, imageTokenSaved: false });
 export const STYLES = [
   { id: 'tech', label: '科技', en: 'Technology', hint: '理性清晰，突出技术价值', color: '#5366db', tint: '#eff1ff', prompt: '科技媒体风格，逻辑清晰、准确解释技术，克制的未来感' },
   { id: 'business', label: '商务', en: 'Business', hint: '专业可信，聚焦业务价值', color: '#226e89', tint: '#edf7fa', prompt: '专业商务风格，突出业务价值和可执行信息，避免夸大收益' },
@@ -36,25 +38,41 @@ export function normalizeConfig(value = {}) {
   if (config.protocol === 'anthropic' && config.baseURL.replace(/\/+$/, '') === ARK_BASE) config.baseURL = ARK_BASE.replace('/v3', '/v1');
   if (config.protocol === 'anthropic' && config.baseURL.replace(/\/+$/, '') === ARK_BASE.replace('/v3', '')) config.baseURL += '/v1';
   config.baseURL = normalizeBase(config.baseURL, config.protocol);
-  config.imageBaseURL = normalizeBase(config.imageBaseURL);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(config.anthropicVersion)) throw new Error('Anthropic 版本格式应为 YYYY-MM-DD。');
   if (!['2K', '1024x1024', '1536x1024', '1024x1536'].includes(config.imageSize)) throw new Error('请选择受支持的图片尺寸。');
-  for (const field of ['token', 'imageToken']) if (/[\r\n]/.test(config[field]) || config[field].length > 8192) throw new Error('Token 格式不正确。');
+  if (!['comfyui', 'openai'].includes(config.imageBackend)) throw new Error('请选择受支持的图片后端。');
+  if (!['qwen21-turbo', 'qwen21', 'h3-image', 'zimage-turbo'].includes(config.imageEngine)) throw new Error('请选择受支持的图片引擎。');
+  if (!['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '21:9'].includes(config.imageAspect)) throw new Error('请选择受支持的图片画幅。');
+  for (const field of ['token', 'imageToken', 'imageGatewayToken']) if (/[\r\n]/.test(config[field]) || config[field].length > 8192) throw new Error('Token 格式不正确。');
+  if (config.imageBackend === 'comfyui') {
+    config.imageGateway = normalizeBase(config.imageGateway);
+    if (/[\r\n]/.test(config.imageGatewayCaPath) || config.imageGatewayCaPath.length > 512) throw new Error('根证书路径格式不正确。');
+  } else {
+    config.imageBaseURL = normalizeBase(config.imageBaseURL);
+  }
   for (const field of ['model', 'imageModel']) if (config[field].length > 256) throw new Error('模型 ID 过长。');
   return config;
 }
 export function requireConfig(config, image = false, allowSaved = false) {
   const normalized = normalizeConfig(config);
-  if (image ? !normalized.imageModel || !(normalized.imageToken || normalized.token || allowSaved && (normalized.imageTokenSaved || normalized.tokenSaved)) : !normalized.model || !(normalized.token || allowSaved && normalized.tokenSaved)) throw new Error(image ? '请在 API 配置中填写图片模型 ID 和 Token。' : '请在 API 配置中填写文字模型 ID 和 Token。');
+  if (image) {
+    if (normalized.imageBackend === 'comfyui') {
+      if (!normalized.imageGateway) throw new Error('请在 API 配置中填写图片网关地址。');
+      return normalized;
+    }
+    if (!normalized.imageModel || !(normalized.imageToken || normalized.token || allowSaved && (normalized.imageTokenSaved || normalized.tokenSaved))) throw new Error('请在 API 配置中填写图片模型 ID 和 Token。');
+    return normalized;
+  }
+  if (!normalized.model || !(normalized.token || allowSaved && normalized.tokenSaved)) throw new Error('请在 API 配置中填写文字模型 ID 和 Token。');
   return normalized;
 }
 export function loadSettings(storage = globalThis.localStorage) {
   try {
     const saved = JSON.parse(storage?.getItem(CONFIG_KEY) || '{}');
-    return { config: normalizeConfig({ ...saved.config, token: '', imageToken: '', tokenSaved: false, imageTokenSaved: false }), preferences: normalizePreferences({ ...DEFAULT_PREFERENCES, ...saved.preferences, mode: 'ai' }) };
+    return { config: normalizeConfig({ ...saved.config, token: '', imageToken: '', imageGatewayToken: '', tokenSaved: false, imageTokenSaved: false }), preferences: normalizePreferences({ ...DEFAULT_PREFERENCES, ...saved.preferences, mode: 'ai' }) };
   } catch { return { config: { ...DEFAULT_CONFIG }, preferences: { ...DEFAULT_PREFERENCES } }; }
 }
 export function saveSettings(config, preferences, storage = globalThis.localStorage) {
-  const { token: _token, imageToken: _imageToken, tokenSaved: _tokenSaved, imageTokenSaved: _imageTokenSaved, ...publicConfig } = normalizeConfig(config);
+  const { token: _token, imageToken: _imageToken, imageGatewayToken: _imageGatewayToken, tokenSaved: _tokenSaved, imageTokenSaved: _imageTokenSaved, ...publicConfig } = normalizeConfig(config);
   storage?.setItem(CONFIG_KEY, JSON.stringify({ config: publicConfig, preferences: normalizePreferences(preferences) }));
 }

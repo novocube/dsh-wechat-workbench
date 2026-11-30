@@ -1,23 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { ARK_BASE, DEFAULT_CONFIG, DEFAULT_PREFERENCES, normalizeConfig, normalizeBase, saveSettings, loadSettings, CONFIG_KEY } from '../src/settings.js';
+import { ARK_BASE, NOVOCUBE_API_BASE, DEFAULT_CONFIG, DEFAULT_PREFERENCES, normalizeConfig, normalizeBase, saveSettings, loadSettings, CONFIG_KEY } from '../src/settings.js';
 import { articleMessages, parseArticle, createAI, imagePrompt } from '../src/ai.js';
 import { generateArticleRemote, generateImageRemote, readLimited } from '../src/host-ai.js';
 import { createHandler } from '../src/host.js';
-import { publicAddress } from '../src/network.js';
+import { publicAddress, safeFetch } from '../src/network.js';
 import { createDraft, EMPTY_INPUT, renderBody } from '../src/draft.js';
 
 const config = { ...DEFAULT_CONFIG, token: 'test-secret-never-persist' };
+const openAI = { ...config, imageBackend: 'openai' };
 const output = { title: '新稿', author: '', summary: '摘要', body: '11 月 30 日在大会议室。\n\n## 实施价值\n保留事实。', coverPrompt: '科技与协作', illustrationPrompt: '产品应用场景' };
 const input = { ...EMPTY_INPUT, body: '11 月 30 日在大会议室。' };
 const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 
-test('W12/W13: Ark Plan presets, protocol paths and no paid fallback', () => {
-  assert.equal(DEFAULT_CONFIG.model, 'deepseek-v4.1-flash-economy');
+test('W12/W13: platform defaults, Ark Plan presets, protocol paths and no paid fallback', () => {
+  assert.equal(DEFAULT_CONFIG.baseURL, NOVOCUBE_API_BASE);
+  assert.equal(DEFAULT_CONFIG.model, 'qwen3.8-27b');
+  assert.equal(DEFAULT_CONFIG.imageBaseURL, ARK_BASE);
   assert.equal(DEFAULT_CONFIG.imageModel, 'doubao-seedream-5.5');
   assert.equal(normalizeBase(ARK_BASE+'/'), ARK_BASE);
-  assert.equal(normalizeConfig({ protocol: 'anthropic' }).baseURL, ARK_BASE.replace('/v3','/v1'));
+  assert.equal(normalizeBase(NOVOCUBE_API_BASE+'/'), NOVOCUBE_API_BASE);
+  assert.equal(normalizeConfig({ protocol: 'anthropic' }).baseURL, NOVOCUBE_API_BASE);
+  assert.equal(normalizeConfig({ protocol: 'anthropic', baseURL: ARK_BASE }).baseURL, ARK_BASE.replace('/v3','/v1'));
   for (const url of ['https://ark.cn-beijing.volces.com/api/v3', 'https://ark.cn-beijing.volces.com/api/plan/v3/../v2', 'https://ark.cn-beijing.volces.com:8443/api/plan/v3', 'https://other.volces.com/api/plan/v3', 'http://example.com/v1', 'https://user:pass@example.com/v1', 'https://example.com/v1?token=x']) assert.throws(() => normalizeBase(url));
 });
 
@@ -47,7 +52,7 @@ test('W12/W14: OpenAI adapter sends Bearer and parses structured output without 
   let request;
   const result = await generateArticleRemote({ config, input, preferences: DEFAULT_PREFERENCES }, async (url, options) => { request = { url, ...options }; return json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(output) } }] }); });
   assert.deepEqual(result, output);
-  assert.equal(request.url, ARK_BASE+'/chat/completions');
+  assert.equal(request.url, NOVOCUBE_API_BASE+'/chat/completions');
   assert.equal(request.headers.Authorization, 'Bearer '+config.token);
   assert.equal(request.redirect, 'error');
   assert.equal(JSON.parse(request.body).response_format, undefined);
@@ -55,7 +60,7 @@ test('W12/W14: OpenAI adapter sends Bearer and parses structured output without 
 
 test('W12/W14: Anthropic adapter keeps system separate and reads text blocks', async () => {
   let request;
-  await generateArticleRemote({ config: { ...config, protocol: 'anthropic' }, input }, async (url, options) => { request = { url, ...options }; return json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(output) }] }); });
+  await generateArticleRemote({ config: { ...config, protocol: 'anthropic', baseURL: ARK_BASE }, input }, async (url, options) => { request = { url, ...options }; return json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(output) }] }); });
   assert.equal(request.url, 'https://ark.cn-beijing.volces.com/api/plan/v1/messages');
   assert.equal(request.headers['x-api-key'], config.token);
   assert.equal(request.headers['anthropic-version'], '2023-06-01');
@@ -77,16 +82,16 @@ test('W13: provider error bodies are never reflected and redirects cannot trigge
 });
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
-test('W12/W14: images accept base64 and HTTPS URLs, using no Token on image download', async () => {
-  const b64 = await generateImageRemote({ config, prompt: '插图' }, async () => json({ data: [{ b64_json: png.toString('base64') }] }));
+test('W12/W14: OpenAI images accept base64 and HTTPS URLs, using no Token on image download', async () => {
+  const b64 = await generateImageRemote({ config: openAI, prompt: '插图' }, async () => json({ data: [{ b64_json: png.toString('base64') }] }));
   assert.equal(b64.mime, 'image/png');
   let calls = 0;
-  await generateImageRemote({ config, prompt: '插图' }, async (url, options) => {
+  await generateImageRemote({ config: openAI, prompt: '插图' }, async (url, options) => {
     if (++calls === 1) { assert.match(url, /\/api\/plan\/v3\/images\/generations$/); assert.equal(JSON.parse(options.body).output_format,'jpeg'); return json({ data: [{ url: 'https://images.example.com/a.png' }] }); }
     assert.equal(options.headers, undefined); assert.equal(options.credentials, 'omit'); assert.equal(options.redirect, 'error'); return new Response(png);
   });
-  await assert.rejects(generateImageRemote({ config, prompt: '插图' }, async () => json({ data: [{ url: 'http://127.0.0.1/a' }] })), /HTTPS/);
-  await assert.rejects(generateImageRemote({ config, prompt: '插图' }, async () => json({ data: [{ b64_json: Buffer.from('<svg/>').toString('base64') }] })));
+  await assert.rejects(generateImageRemote({ config: openAI, prompt: '插图' }, async () => json({ data: [{ url: 'http://127.0.0.1/a' }] })), /HTTPS/);
+  await assert.rejects(generateImageRemote({ config: openAI, prompt: '插图' }, async () => json({ data: [{ b64_json: Buffer.from('<svg/>').toString('base64') }] })));
 });
 
 test('W14/W15: size caps abort streaming responses; internal addresses are rejected', async () => {
@@ -94,6 +99,17 @@ test('W14/W15: size caps abort streaming responses; internal addresses are rejec
   for (const address of ['127.0.0.1','10.0.0.1','169.254.1.1','172.16.0.1','192.168.0.2','100.64.0.2','::1','::ffff:127.0.0.1','fc00::1','fe80::1']) assert.equal(publicAddress(address), false, address);
   assert.equal(publicAddress('8.8.8.8'), true);
   assert.equal(publicAddress('2606:4700:4700::1111'), true);
+});
+
+test('W46: platform domain allowlist opens the default platform address, IP literals stay rejected', async () => {
+  // 平台域名通过地址检查（端口 1 必拒，验证拒绝原因不是内网守卫）
+  await assert.rejects(safeFetch('https://api.novocube.internal:1/ping'), err => !/内网/.test(err.message));
+  // IP 字面量不走白名单
+  await assert.rejects(safeFetch('https://192.168.3.119:1/'), /内网/);
+  await assert.rejects(safeFetch('https://127.0.0.1/'), /内网/);
+  // 仅 HTTPS、禁 userinfo 规则不变
+  await assert.rejects(safeFetch('http://api.novocube.internal/'), /HTTPS/);
+  await assert.rejects(safeFetch('https://user@api.novocube.internal/'), /HTTPS/);
 });
 
 test('W12/W13: authenticated Host routes reject unauthorized and cross-site requests', async t => {
@@ -129,11 +145,11 @@ test('W16: saved local preferences cannot make the refreshed primary workflow sk
   const loaded=loadSettings(storage);assert.equal(loaded.preferences.mode,'ai');assert.deepEqual(loaded.preferences.styles,['business']);assert.deepEqual(loaded.preferences.audiences,['technical']);
 });
 
-test('W22: model connection test performs one Plan text request and returns metadata without provider content',async()=>{
+test('W22: model connection test performs one text request and returns metadata without provider content',async()=>{
  const {testModelRemote}=await import('../src/host-ai.js');let calls=0;
- const result=await testModelRemote({config},async(url,options)=>{calls++;assert.equal(url,ARK_BASE+'/chat/completions');assert.equal(JSON.parse(options.body).stream,false);return json({choices:[{message:{content:'OK '+config.token}}]});});
+ const result=await testModelRemote({config},async(url,options)=>{calls++;assert.equal(url,NOVOCUBE_API_BASE+'/chat/completions');assert.equal(JSON.parse(options.body).stream,false);return json({choices:[{message:{content:'OK '+config.token}}]});},()=>({version:async()=>({instances:['a']})}));
  assert.equal(calls,1);assert.equal(result.connected,true);assert.equal(result.model,config.model);assert.doesNotMatch(JSON.stringify(result),/test-secret/);
- await assert.rejects(testModelRemote({config},async()=>json({choices:[{message:{content:''}}]})),/没有返回文字/);
+ await assert.rejects(testModelRemote({config},async()=>json({choices:[{message:{content:''}}]}),()=>({version:async()=>({instances:[]})})),/没有返回文字/);
 });
 
 test('W26: provider error code and useful reason are returned with Tokens redacted before truncation',async()=>{

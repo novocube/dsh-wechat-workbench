@@ -40,7 +40,7 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
     const matches = anchor ? draft.blocks.filter(x => x.type === 'paragraph' && x.lines.join('\n') === anchor.lines.join('\n')) : [];
     return matches.length === 1 ? { draft: moveIllustration(draft, matches[0].id), reset: extraReset } : { draft, reset: state.includeIllustration||extraReset };
   };
-  const pictureError = error => { let message = error instanceof Error ? error.message : '图片处理失败。'; for (const secret of [state.config.token, state.config.imageToken]) if (secret) message = message.replaceAll(secret, '[已隐藏]'); return message.replace(/[\u0000-\u001f]/g,' ').slice(0,400); };
+  const pictureError = error => { let message = error instanceof Error ? error.message : '图片处理失败。'; for (const secret of [state.config.token, state.config.imageToken, state.config.imageGatewayToken]) if (secret) message = message.replaceAll(secret, '[已隐藏]'); return message.replace(/[\u0000-\u001f]/g,' ').slice(0,400); };
   let editPast=[],editFuture=[],editGroup=null,editTime=0;
   const clearEditHistory=()=>{editPast=[];editFuture=[];editGroup=null;editTime=0;};
   const commitEdit=(next,group=null)=>{

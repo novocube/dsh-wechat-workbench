@@ -32,22 +32,25 @@ DSH 左侧菜单里的浅色媒体创作工作台。围绕主题整理素材，�
 
 ## 模型配置
 
-预设根据[方舟 Plan 套餐模型表](https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-personal-plan-overview)、[视觉模型接入文档](https://docs.volcengine.com/docs/ark/agent-plan-personal-visual-models)与用户控制台支持的模型配置：
+默认文字走平台通道，图片默认走 ComfyUI 集群网关（与媒体工作台同一方法）；方舟组合作为预设保留：
 
 | 用途 | 配置 |
 | --- | --- |
-| OpenAI 兼容文字 Base URL | `https://ark.cn-beijing.volces.com/api/plan/v3` |
-| 文字模型 | `deepseek-v4.1-flash-economy`（按用户选择，负责正文整理与对话改稿） |
-| 图片 Base URL | `https://ark.cn-beijing.volces.com/api/plan/v3` |
-| 图片模型 | 默认 `doubao-seedream-5.5`；可选 `doubao-seedream-5.0-pro`、`doubao-seedream-5.0-flash` |
-| 图片尺寸 | 方舟默认 `2K`，提示词要求横向构图 |
-| Token | 自行输入 Agent Plan 专属 Key；默认勾选图片沿用文字 Token；也可使用独立图片 Token |
+| 文字 Base URL（默认） | `https://api.novocube.internal/v1`（平台通道） |
+| 文字模型（默认） | `qwen3.8-27b`（负责正文整理与对话改稿） |
+| 图片后端（默认） | **ComfyUI 集群网关** `https://comfy-gw.novocube.internal` |
+| 图片引擎（默认） | `Qwen-Image 2.1 Turbo`；可选 Qwen-Image 2.1 精绘、MiniMax H3-Image（中文字/4K）、Z-Image Turbo |
+| 图片画幅（默认） | `1:1`；可选 4:3、3:4、3:2、2:3、16:9、9:16、21:9 |
+| 网关 Token / 根证书 | 均留空即用集群默认权限；证书不受信任时在配置里填集群根证书路径 |
+| 文字 Token | 自行输入；保存到 DSH 凭据区，界面只显示"已保存"占位 |
 
-方舟硬性限制为 Plan 路径，拒绝 `/api/v3`，不会自动切换后付费地址，也不自动重试付费生成。模型 ID 可以按自己的控制台修改，实际权限和可用性以套餐为准。Seedance 是视频模型，本轮未实现视频。
+**方舟预设**：配置页里的"方舟 Plan 预设"按钮一键切回方舟组合——文字 `https://ark.cn-beijing.volces.com/api/plan/v3` + `deepseek-v4.1-flash-economy`，图片切到 **OpenAI Images** 后端 `doubao-seedream-5.5`（可选 5.0-pro / 5.0-flash，尺寸默认 `2K`）。方舟硬性限制为 Plan 路径，拒绝 `/api/v3`，不会自动切换后付费地址，也不自动重试付费生成。模型 ID 可以按自己的控制台修改，实际权限和可用性以套餐为准。
+
+**图片后端可切换**：配置页"图片后端"两项——ComfyUI 集群网关（提交任务、排队、生成、取回图片；"保存并测试连接"只读探测，会报告网关可达性与实例数，不产生任何生成）与 OpenAI Images 兼容接口。
 
 方舟文章配图请求 JPEG；校验后仍以 JPEG 交付，避免转成 PNG 导致文件膨胀。PNG 保留透明度；无透明像素且重编码超过上限时改用高质量 JPEG。单张输入与输出均限制 8 MiB，不缩小图片尺寸，超过上限时给出原因。
 
-迁移服务时修改协议、Base URL 和模型 ID：文字支持 **OpenAI Chat Completions** 和 **Anthropic Messages**，图片独立使用 **OpenAI Images**。Base URL 填到版本路径，不带 `/chat/completions`、`/messages` 或 `/images/generations`。例如 Anthropic 填 `https://api.anthropic.com/v1`；方舟切换 Anthropic 时自动使用 `https://ark.cn-beijing.volces.com/api/plan/v1`，对应[官方 SDK Base URL `/api/plan`](https://docs.volcengine.com/docs/ark/agent-plan-personal-claude-code)再追加 `/v1/messages`。兼容版本头默认 `2023-06-01`，可自行修改。
+迁移服务时修改协议、Base URL 和模型 ID：文字支持 **OpenAI Chat Completions** 和 **Anthropic Messages**，OpenAI Images 后端独立使用 **OpenAI Images**。Base URL 填到版本路径，不带 `/chat/completions`、`/messages` 或 `/images/generations`。例如 Anthropic 填 `https://api.anthropic.com/v1`；方舟切换 Anthropic 时自动使用 `https://ark.cn-beijing.volces.com/api/plan/v1`，对应[官方 SDK Base URL `/api/plan`](https://docs.volcengine.com/docs/ark/agent-plan-personal-claude-code)再追加 `/v1/messages`。兼容版本头默认 `2023-06-01`，可自行修改。
 
 ## 数据与边界
 
