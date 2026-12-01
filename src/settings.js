@@ -15,10 +15,10 @@ export const AUDIENCES = [
   { id: 'public', label: '大众读者', en: 'General readers', prompt: '大众读者，解释术语、降低理解门槛' },
   { id: 'growth', label: '引流', en: 'Lead generation', prompt: '潜在客户，清晰表达价值与原文已有的行动入口，不编造优惠、链接或联系方式' },
 ];
-export const DEFAULT_PREFERENCES = Object.freeze({ styles: ['tech'], audiences: ['enterprise'], mode: 'ai', imageMode: 'template' });
+export const DEFAULT_PREFERENCES = Object.freeze({ styles: ['tech'], audiences: ['enterprise'], mode: 'ai', imageMode: 'template', lessAITone: true, visualReference: false });
 export function normalizePreferences(value = {}) {
   const pick = (list, options) => options.filter(o => Array.isArray(list) && list.includes(o.id)).map(o => o.id);
-  return { styles: pick(value.styles, STYLES), audiences: pick(value.audiences, AUDIENCES), mode: value.mode === 'local' ? 'local' : 'ai', imageMode: value.imageMode === 'ai' ? 'ai' : 'template' };
+  return { styles: pick(value.styles, STYLES), audiences: pick(value.audiences, AUDIENCES), mode: value.mode === 'local' ? 'local' : 'ai', imageMode: value.imageMode === 'ai' ? 'ai' : 'template', lessAITone: value.lessAITone === true, visualReference: value.visualReference === true };
 }
 export function themeFor(preferences) { return STYLES.find(style => preferences?.styles?.includes(style.id)) || STYLES[0]; }
 export function normalizeBase(value, protocol = 'openai') {
@@ -31,6 +31,9 @@ export function normalizeBase(value, protocol = 'openai') {
 }
 export function normalizeConfig(value = {}) {
   const config = { ...DEFAULT_CONFIG };
+  // Before 0.8 all persisted image settings used OpenAI Images. Interpret the
+  // old record without writing it or switching an existing user to the gateway.
+  if (!Object.hasOwn(value, 'imageBackend') && Object.hasOwn(value, 'imageBaseURL')) config.imageBackend = 'openai';
   for (const key of Object.keys(config)) if (typeof value[key] === 'string') config[key] = value[key].trim();
   config.tokenSaved = value.tokenSaved === true;
   config.imageTokenSaved = value.imageTokenSaved === true;

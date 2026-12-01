@@ -44,11 +44,17 @@ async function remoteJSON(url, headers, body, signal, fetcher, limit = 1024 * 10
   try { return JSON.parse(new TextDecoder().decode(await readLimited(response, limit))); }
   catch { throw new Error('模型响应无效或超过大小上限。'); }
 }
-export async function generateArticleRemote({ config: raw, signal, ...context }, fetcher = fetch) {
-  const config = requireConfig(raw), messages = articleMessages(context);
+export async function completeTextRemote({ config: raw, signal, messages }, fetcher = fetch) {
+  const config = requireConfig(raw);
   let result, content;
   if (config.protocol === 'anthropic') {
-    result = await remoteJSON(`${config.baseURL}/messages`, { 'x-api-key': config.token, 'anthropic-version': config.anthropicVersion }, { model: config.model, system: messages[0].content, messages: messages.slice(1), max_tokens: 12000, stream: false }, signal, fetcher);
+    const userMessages = messages.slice(1).map(message => ({ ...message, content: Array.isArray(message.content) ? message.content.map(part => {
+      if (part.type === 'text') return part;
+      const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(part.image_url?.url || '');
+      if (!match) throw new Error('图片素材格式无效。');
+      return { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } };
+    }) : message.content }));
+    result = await remoteJSON(`${config.baseURL}/messages`, { 'x-api-key': config.token, 'anthropic-version': config.anthropicVersion }, { model: config.model, system: messages[0].content, messages: userMessages, max_tokens: 12000, stream: false }, signal, fetcher);
     if (result.stop_reason === 'max_tokens') throw new Error('模型输出被截断，请缩短文章后重试。');
     content = result.content?.filter(x => x.type === 'text').map(x => x.text).join('');
   } else {
@@ -58,7 +64,10 @@ export async function generateArticleRemote({ config: raw, signal, ...context },
     if (Array.isArray(content)) content = content.filter(x => x.type === 'text').map(x => x.text).join('');
   }
   if (typeof content !== 'string') throw new Error('模型没有返回文字稿件。');
-  return parseArticle(content);
+  return content;
+}
+export async function generateArticleRemote({ config, signal, ...context }, fetcher = fetch) {
+  return parseArticle(await completeTextRemote({ config, signal, messages: articleMessages(context) }, fetcher));
 }
 /** One user-triggered text call; never test image generation or automatically retry. */
 export async function testModelRemote({ config: raw, signal }, fetcher = fetch, gatewayFactory = defaultGatewayFactory) {

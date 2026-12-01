@@ -2,6 +2,8 @@ import {createDraft,EMPTY_INPUT,MAX_BODY_LENGTH,moveIllustration} from './draft.
 import {normalizePreferences} from './settings.js';
 import {MAX_IMAGE_BYTES,inspectArtworkBytes} from './artwork.js';
 import {normalizeCarouselConfig} from './animation.js';
+import { normalizeMaterialImages, packMaterialImages, unpackMaterialImages } from './material-images.js';
+import { normalizeTitleCandidates, normalizeWritingReview, normalizeAutoMetadata } from './editorial-metadata.js';
 
 export const MAX_DRAFT_BYTES=36*1024**2,MAX_DRAFTS=50,MAX_LIBRARY_BYTES=256*1024**2;
 const text=(value,max,label)=>{if(typeof value!=='string'||value.length>max)throw new Error(`草稿${label}无效或超过上限。`);return value;};
@@ -30,6 +32,7 @@ function media(value,animation=false,bytesOnly=false){
 export function normalizeSavedSnapshot(value){
   if(!value||value.schemaVersion!==1)throw new Error('草稿格式不受支持。');
   const input=fields(value.input),brief=text(value.brief,4000,'主题');
+  const imageMaterials=normalizeMaterialImages(value.imageMaterials||[],{requireMedia:true}),autoMetadata=normalizeAutoMetadata(value.autoMetadata);
   if(!Array.isArray(value.sources)||value.sources.length>4||!Array.isArray(value.history)||value.history.length>16)throw new Error('草稿素材或改稿记录超过上限。');
   const sources=value.sources.map(item=>{
     const url=text(item.url,3000,'素材地址');let parsed;try{parsed=new URL(url);}catch{throw new Error('草稿素材地址无效。');}if(parsed.protocol!=='https:'||parsed.username||parsed.password)throw new Error('草稿素材地址必须为 HTTPS。');
@@ -40,14 +43,16 @@ export function normalizeSavedSnapshot(value){
     const raw=value.draft,plain=fields(raw);createDraft(plain,0);
     const after=raw.illustrationAfter===null?null:text(raw.illustrationAfter,16,'插图位置');
     draft={...plain,preferences:normalizePreferences(raw.preferences),generatedBy:raw.generatedBy==='ai'?'ai':'local',illustrationAfter:after,cover:media(raw.cover),illustration:media(raw.illustration),headerAnimation:media(raw.headerAnimation,true),coverPrompt:text(raw.coverPrompt??'',4000,'封面提示'),illustrationPrompt:text(raw.illustrationPrompt??'',4000,'配图提示')};
+    if(raw.titleCandidates!==undefined)draft.titleCandidates=normalizeTitleCandidates(raw.titleCandidates);
+    if(raw.writingReview!==undefined)draft.writingReview=normalizeWritingReview(raw.writingReview);
     if(raw.extraIllustrations!==undefined){if(!Array.isArray(raw.extraIllustrations)||raw.extraIllustrations.length+(draft.illustration?1:0)>12)throw new Error('草稿正文图最多 12 张。');const ids=new Set();draft.extraIllustrations=raw.extraIllustrations.map(picture=>{const id=text(picture.id,80,'图片 ID');if(!/^photo-[a-zA-Z0-9-]+$/.test(id)||ids.has(id))throw new Error('草稿图片 ID 无效。');ids.add(id);const asset=media(picture.asset);if(!asset)throw new Error('草稿图片无效。');return{id,asset,after:picture.after==null?null:text(picture.after,16,'图片位置')};});}
   }
   const history=value.history.map(item=>{
     if(!['user','assistant'].includes(item.role))throw new Error('草稿改稿记录无效。');
     return{role:item.role,text:text(item.text,4000,'改稿记录'),...(item.kind==='animation'?{kind:'animation'}:{}),...(Number.isSafeInteger(item.revision)?{revision:item.revision}:{})};
   });
-  const result={schemaVersion:1,input,brief,sources,preferences:normalizePreferences(value.preferences),draft,draftCurrent:!!draft&&value.draftCurrent===true,includeIllustration:value.includeIllustration!==false,variant:Number.isInteger(value.variant)&&value.variant>=0&&value.variant<=2?value.variant:0,history};
-  if(!Object.values(input).some(v=>v.trim())&&!brief.trim()&&!sources.length&&!draft)throw new Error('草稿没有可保存的内容。');
+  const result={schemaVersion:1,input,brief,sources,imageMaterials,autoMetadata,preferences:normalizePreferences(value.preferences),draft,draftCurrent:!!draft&&value.draftCurrent===true,includeIllustration:value.includeIllustration!==false,variant:Number.isInteger(value.variant)&&value.variant>=0&&value.variant<=2?value.variant:0,history};
+  if(!Object.values(input).some(v=>v.trim())&&!brief.trim()&&!sources.length&&!imageMaterials.length&&!draft)throw new Error('草稿没有可保存的内容。');
   if(snapshotBytes(result)>MAX_DRAFT_BYTES)throw new Error('草稿超过 36 MiB，请减少图片或素材。');
   return result;
 }
@@ -60,12 +65,12 @@ async function packAsset(asset,includeSources=true){
 }
 export async function assetDataURL(asset,animation=false){if(!asset)return null;const clean=media(await packAsset(asset,false),animation,true);return `data:${clean.mime};base64,${clean.base64}`;}
 export async function serializeSavedSnapshot(state){
-  const draft=state.draft?{...fields(state.draft),preferences:state.draft.preferences,generatedBy:state.draft.generatedBy,illustrationAfter:state.draft.illustrationAfter,coverPrompt:state.draft.coverPrompt,illustrationPrompt:state.draft.illustrationPrompt,cover:await packAsset(state.draft.cover),illustration:await packAsset(state.draft.illustration),...(state.draft.extraIllustrations?{extraIllustrations:await Promise.all(state.draft.extraIllustrations.map(async picture=>({...picture,asset:await packAsset(picture.asset)})))}:{}),headerAnimation:await packAsset(state.draft.headerAnimation)}:null;
-  return normalizeSavedSnapshot({schemaVersion:1,input:state.input,brief:state.brief,sources:state.sources,preferences:state.preferences,draft,draftCurrent:state.inputVersion===state.appliedVersion,includeIllustration:state.includeIllustration,variant:state.variant,history:state.history});
+  const draft=state.draft?{...fields(state.draft),preferences:state.draft.preferences,generatedBy:state.draft.generatedBy,illustrationAfter:state.draft.illustrationAfter,coverPrompt:state.draft.coverPrompt,illustrationPrompt:state.draft.illustrationPrompt,titleCandidates:state.draft.titleCandidates,writingReview:state.draft.writingReview,cover:await packAsset(state.draft.cover),illustration:await packAsset(state.draft.illustration),...(state.draft.extraIllustrations?{extraIllustrations:await Promise.all(state.draft.extraIllustrations.map(async picture=>({...picture,asset:await packAsset(picture.asset)})))}:{}),headerAnimation:await packAsset(state.draft.headerAnimation)}:null;
+  return normalizeSavedSnapshot({schemaVersion:1,input:state.input,brief:state.brief,sources:state.sources,imageMaterials:await packMaterialImages(state.imageMaterials||[]),autoMetadata:state.autoMetadata,preferences:state.preferences,draft,draftCurrent:state.inputVersion===state.appliedVersion,includeIllustration:state.includeIllustration,variant:state.variant,history:state.history});
 }
 function unpackAsset(asset){if(!asset)return null;const{base64,...rest}=asset;return{...rest,...(asset.images?{images:asset.images.map(unpackAsset)}:{}),blob:new Blob([fromBase64(base64)],{type:asset.mime})};}
 export function restoreSavedSnapshot(value,revision){
   const snapshot=normalizeSavedSnapshot(value),raw=snapshot.draft;
   const draft=raw?{...raw,...moveIllustration(createDraft(raw,revision),raw.illustrationAfter),preferences:raw.preferences,generatedBy:raw.generatedBy,coverPrompt:raw.coverPrompt,illustrationPrompt:raw.illustrationPrompt,revision,cover:unpackAsset(raw.cover),illustration:unpackAsset(raw.illustration),...(raw.extraIllustrations?{extraIllustrations:raw.extraIllustrations.map(picture=>({...picture,asset:unpackAsset(picture.asset)}))}:{}),headerAnimation:unpackAsset(raw.headerAnimation)}:null;
-  return{...snapshot,draft};
+  return{...snapshot,draft,imageMaterials:unpackMaterialImages(snapshot.imageMaterials)};
 }

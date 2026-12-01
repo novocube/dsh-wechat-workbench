@@ -61,14 +61,15 @@ function Field({ id, value, t, actions, multiline = false, disabled = false, res
   const hintId = `ww-${result ? 'result-' : ''}${id}-count`;
   const fieldProps = {
     id: `ww-${result ? 'result-' : ''}${id}`, value, disabled,
-    'aria-describedby': limit === undefined ? 'ww-body-help' : hintId,
+    'aria-describedby': limit === undefined ? 'ww-body-help' : `${hintId} ${hintId}-help`,
     onChange: (event) => (result ? actions.editResult : actions.edit)(id, event.target.value),
     placeholder: t(`${id}Placeholder`),
   };
   return <div className={`ww-field ww-field-${id}`}>
-    <label htmlFor={fieldProps.id}>{t(id)}{id !== 'body' && !result && <span>{t('optional')}</span>}</label>
+    <label htmlFor={fieldProps.id}>{t(id)}{!result && <span>{t('optional')}</span>}</label>
     {multiline ? <textarea {...fieldProps} rows={id === 'body' ? 12 : 2}/> : <input type="text" {...fieldProps}/>}
     {limit !== undefined && <span id={hintId} className={count > limit ? 'ww-warn' : 'ww-muted'}>{t('fieldCount', { count, limit })}{count > limit ? ` · ${t('overLimit')}` : ''}</span>}
+    {limit !== undefined && !result && <p id={`${hintId}-help`} className="ww-help">{t(`${id}OptionalHint`)}</p>}
   </div>;
 }
 
@@ -210,6 +211,7 @@ function Preview({ state, actions, t }) {
     {!draft ? <div className="ww-empty"><div className="ww-empty-art" aria-hidden="true"><span/><i/><i/><i/><b>✦</b></div><strong>{t('empty')}</strong><span>{t('emptyHint')}</span></div> : <>
       {enabled && <button className="ww-jump" type="button" onClick={goToHandoff}>{t('goToHandoff')}</button>}
       <div className="ww-preview-tools"><span className="ww-muted">{t(draft.generatedBy === 'ai' ? 'aiDraft' : 'localDraft')} · v{draft.revision}</span><button type="button" disabled={!editable || !!state.photoBusy} onClick={actions.beginResultEdit}>{t('editResult')}</button></div>
+      {draft.writingReview && <details className={`ww-writing-review ${draft.writingReview.status==='failed'?'ww-warn':''}`}><summary>{t(draft.writingReview.status==='applied'?'writingReviewed':'writingReviewFailed')}</summary><p>{draft.writingReview.detail}</p><a href="https://github.com/op7418/Humanizer-zh" target="_blank" rel="noreferrer">Humanizer-zh · MIT</a><h4>{t('beforeWritingReview')}</h4><pre>{draft.writingReview.beforeBody}</pre></details>}
       {state.resultEdit ? <ResultEditor {...{ state, actions, t }}/> : <article className="ww-paper ww-phone" aria-busy={busy} aria-label={t('preview')} tabIndex={0}>
         {coverURL ? <img className="ww-cover" src={coverURL} alt={t('coverAlt')}/> : <p className="ww-cover-note">{t('noCover')}</p>}
         <header><h3>{draft.title}</h3>{draft.author && <p>{draft.author}</p>}</header>
@@ -232,6 +234,25 @@ function Sources({ state, actions, t }) {
   </section>;
 }
 
+function ImageMaterials({state,actions,t}) {
+  const disabled=!!state.resultEdit||state.busy||!!state.photoBusy||state.sourceBusy||state.draftLoading;
+  return <section className="ww-image-materials" aria-label={t('imageMaterials')}>
+    <div className="ww-material-heading"><strong>{t('imageMaterials')}</strong><small>{t('optional')} · {state.imageMaterials.length}/8</small></div>
+    <p className="ww-help">{t('materialImageHint')}</p>
+    <label className="ww-upload ww-material-upload"><span>＋ {t('uploadMaterialImages')}</span><input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={disabled||state.imageMaterials.length>=8} aria-label={t('uploadMaterialImages')} onChange={event=>{const files=Array.from(event.currentTarget.files||[]);event.currentTarget.value='';void actions.uploadMaterials(files);}}/></label>
+    <div className="ww-material-grid">{state.imageMaterials.map((item,index)=><div className="ww-material-card" key={item.id}><CarouselThumbnail asset={item.asset}/><div className="ww-material-heading"><strong>{t('materialImageNumber',{index:index+1})}</strong><button type="button" disabled={disabled} aria-label={t('removeMaterialImage',{index:index+1})} onClick={()=>actions.removeMaterial(item.id)}>×</button></div><label>{t('materialCaption')}<textarea rows={2} maxLength={500} value={item.caption} disabled={disabled} aria-label={t('materialCaptionNumber',{index:index+1})} placeholder={t('materialCaptionPlaceholder')} onChange={event=>actions.editMaterial(item.id,{caption:event.target.value})}/></label><label className="ww-material-check"><input type="checkbox" checked={item.useInArticle} disabled={disabled} onChange={event=>actions.editMaterial(item.id,{useInArticle:event.target.checked})}/>{t('useMaterialInArticle')}</label></div>)}</div>
+    <label className="ww-material-check"><input type="checkbox" checked={state.preferences.visualReference} disabled={disabled} onChange={event=>actions.setPreferences({visualReference:event.target.checked})}/>{t('visualReference')}</label><p className="ww-help">{t(state.preferences.visualReference?'visualReferenceOnHint':'visualReferenceOffHint')}</p>
+  </section>;
+}
+
+function TitleSuggestions({state,actions,t}) {
+  const [custom,setCustom]=useState(state.draft?.title||'');
+  useEffect(()=>setCustom(state.draft?.title||''),[state.draft?.title]);
+  if(!state.draft)return null;
+  const enabled=state.inputVersion===state.appliedVersion&&!state.busy&&!state.photoBusy&&!state.sourceBusy&&!state.resultEdit&&!state.draftLoading;
+  return <section className="ww-title-suggestions" aria-label={t('titleSuggestions')}><strong>{t('titleSuggestions')}</strong><p className="ww-help">{t('titleSuggestionHint')}</p><div className="ww-title-options">{(state.draft.titleCandidates||[]).map((title,index)=><button type="button" key={title} disabled={!enabled} aria-pressed={state.draft.title===title} onClick={()=>void actions.applyTitle(title)}><span>{String(index+1).padStart(2,'0')}</span>{title}</button>)}</div><label htmlFor="ww-custom-title">{t('customTitle')}</label><div className="ww-custom-title"><input id="ww-custom-title" type="text" value={custom} disabled={!enabled} maxLength={2000} onChange={event=>setCustom(event.target.value)}/><button type="button" disabled={!enabled||!custom.trim()} onClick={()=>void actions.applyTitle(custom)}>{t('applyTitle')}</button></div>{!enabled&&<p className="ww-help">{t('titleNeedsCurrent')}</p>}</section>;
+}
+
 function Preferences({ state, actions, t }) {
   const prefs = state.preferences;
   const toggle = (field, id) => actions.setPreferences({ [field]: prefs[field].includes(id) ? prefs[field].filter(x => x !== id) : [...prefs[field], id] });
@@ -242,6 +263,7 @@ function Preferences({ state, actions, t }) {
     </label>)}</div></fieldset>
     <fieldset disabled={!!state.resultEdit}><legend>{t('readingAudience')}</legend><div className="ww-audience-options">{AUDIENCES.map(option => <label key={option.id}><input type="checkbox" checked={prefs.audiences.includes(option.id)} onChange={() => toggle('audiences', option.id)}/><span>{t('language') === 'en' ? option.en : option.label}</span></label>)}</div></fieldset>
     <p className="ww-editorial-hint">{t('editorialHint')}</p>
+    <label className="ww-ai-image-option"><input type="checkbox" checked={prefs.lessAITone} disabled={!!state.resultEdit} onChange={event=>actions.setPreferences({lessAITone:event.target.checked})}/><span>{t('lessAITone')}</span><small>Humanizer-zh · MIT</small></label><p className="ww-help">{t('lessAIToneHint')}</p>
     <label className="ww-ai-image-option"><input type="checkbox" checked={prefs.imageMode === 'ai'} disabled={!!state.resultEdit} onChange={event => actions.setPreferences({ imageMode: event.target.checked ? 'ai' : 'template' })}/><span>{t('useAIImages')}</span><small>{t('twoImages')}</small></label>
     <p className="ww-help">{t('aiPrivacy')}</p>
   </section>;
@@ -310,7 +332,7 @@ function HeaderAnimation({asset,t}) {
 function AnimationControls({state,actions,t,draft,disabled}) {
   const [lines,setLines]=useState(draft.headerAnimation?.lines||DEFAULT_HEADER_LINES);
   const [mode,setMode]=useState(draft.headerAnimation?.mode||'text'),[style,setStyle]=useState(draft.headerAnimation?.style||'minimal'),[holdMs,setHoldMs]=useState(draft.headerAnimation?.holdMs||2000),[images,setImages]=useState(draft.headerAnimation?.images||[]),[captions,setCaptions]=useState(draft.headerAnimation?.captions||[]),[uploading,setUploading]=useState(false),[uploadError,setUploadError]=useState(null),uploadController=useRef(null);
-  const [open,setOpen]=useState(Boolean(draft.headerAnimation));
+  const [open,setOpen]=useState(true);
   useEffect(()=>()=>uploadController.current?.abort(),[]);
   useEffect(()=>{if(state.animationRequested){setOpen(true);if(state.carouselRequestedMode)setMode(state.carouselRequestedMode);}},[state.animationRequested,state.carouselRequestedMode]);
   useEffect(()=>{const asset=draft.headerAnimation;if(asset){setMode(asset.mode||'text');if(asset.lines?.length)setLines(asset.lines);setImages(asset.images||[]);setCaptions(asset.captions||[]);setStyle(asset.style||'minimal');setHoldMs(asset.holdMs||2000);}},[draft.headerAnimation]);
@@ -320,8 +342,8 @@ function AnimationControls({state,actions,t,draft,disabled}) {
   return <details className="ww-animation-controls" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>{t('headerAnimation')}<span>{t('animationStyle')}</span></summary>
     <p className="ww-help">{t('animationHint')}</p>
-    <div className="ww-carousel-options"><label>{t('carouselMode')}<select id="ww-carousel-mode" value={mode} disabled={locked} onChange={event=>{setMode(event.target.value);if(event.target.value==='images'&&style==='minimal')setStyle('editorial');}}><option value="text">{t('carouselText')}</option><option value="images">{t('carouselImages')}</option></select></label><label>{t('carouselStyle')}<select id="ww-carousel-style" value={style} disabled={locked} onChange={event=>setStyle(event.target.value)}>{CAROUSEL_STYLES.map(item=><option key={item.id} value={item.id}>{t(`carousel_${item.id}`)}</option>)}</select></label><label>{t('carouselHold')}<select id="ww-carousel-hold" value={holdMs} disabled={locked} onChange={event=>setHoldMs(Number(event.target.value))}>{[1000,2000,3000,4000,5000].map(ms=><option key={ms} value={ms}>{ms/1000} s</option>)}</select></label></div>
-    {mode==='text'?<>{lines.map((line,index)=><div className="ww-carousel-line ww-field" key={index}><label htmlFor={`ww-animation-line-${index}`}>{t('carouselLine',{index:index+1})}</label><div><input id={`ww-animation-line-${index}`} type="text" value={line} disabled={locked} maxLength={128} onChange={event=>setLines(lines.map((value,at)=>at===index?event.target.value:value))}/>{lines.length>2&&<button type="button" disabled={locked} aria-label={t('removeCarouselLine',{index:index+1})} onClick={()=>setLines(lines.filter((_,at)=>at!==index))}>×</button>}</div></div>)}<button type="button" disabled={locked||lines.length>=8} onClick={()=>setLines([...lines,''])}>{t('addCarouselLine')}</button></>:<><label className="ww-upload"><span>{t('uploadCarouselImages')}</span><input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={locked||images.length>=8} aria-label={t('uploadCarouselImages')} onChange={event=>void upload(event)}/></label><div className="ww-carousel-slides">{images.map((image,index)=><div className="ww-carousel-slide" key={index}><CarouselThumbnail asset={image}/><label>{t('carouselCaption',{index:index+1})}<input type="text" value={captions[index]||''} disabled={locked} maxLength={160} onChange={event=>setCaptions(images.map((_,at)=>at===index?event.target.value:captions[at]||''))}/></label><div className="ww-buttons"><button type="button" disabled={locked||index===0} onClick={()=>shift(index,-1)}>↑</button><button type="button" disabled={locked||index===images.length-1} onClick={()=>shift(index,1)}>↓</button><button type="button" disabled={locked} aria-label={t('removeCarouselImage',{index:index+1})} onClick={()=>{setImages(images.filter((_,at)=>at!==index));setCaptions(captions.filter((_,at)=>at!==index));}}>{t('removeIllustration')}</button></div></div>)}</div><p className="ww-help">{t('carouselImageHint')}</p></>}
+    <div className="ww-carousel-options"><div className="ww-carousel-mode" role="group" aria-label={t('carouselMode')}><span>{t('carouselMode')}</span><div>{['text','images'].map(value=><button key={value} type="button" aria-pressed={mode===value} disabled={locked} onClick={()=>{setMode(value);if(value==='images'&&style==='minimal')setStyle('editorial');}}>{t(value==='text'?'carouselText':'carouselImages')}</button>)}</div></div><label>{t('carouselStyle')}<select id="ww-carousel-style" value={style} disabled={locked} onChange={event=>setStyle(event.target.value)}>{CAROUSEL_STYLES.map(item=><option key={item.id} value={item.id}>{t(`carousel_${item.id}`)}</option>)}</select></label><label>{t('carouselHold')}<select id="ww-carousel-hold" value={holdMs} disabled={locked} onChange={event=>setHoldMs(Number(event.target.value))}>{[1000,2000,3000,4000,5000].map(ms=><option key={ms} value={ms}>{ms/1000} s</option>)}</select></label></div>
+    {mode==='text'?<>{lines.map((line,index)=><div className="ww-carousel-line ww-field" key={index}><label htmlFor={`ww-animation-line-${index}`}>{t('carouselLine',{index:index+1})}</label><div><input id={`ww-animation-line-${index}`} type="text" value={line} disabled={locked} maxLength={128} onChange={event=>setLines(lines.map((value,at)=>at===index?event.target.value:value))}/>{lines.length>2&&<button type="button" disabled={locked} aria-label={t('removeCarouselLine',{index:index+1})} onClick={()=>setLines(lines.filter((_,at)=>at!==index))}>×</button>}</div></div>)}<button type="button" disabled={locked||lines.length>=8} onClick={()=>setLines([...lines,''])}>{t('addCarouselLine')}</button></>:<><label className="ww-upload"><span>{t('uploadCarouselImages')}</span><input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={locked||images.length>=8} aria-label={t('uploadCarouselImages')} onChange={event=>void upload(event)}/></label><button type="button" disabled={locked||!state.imageMaterials.length} onClick={()=>{const incoming=state.imageMaterials.filter(item=>!images.includes(item.asset));if(images.length+incoming.length>8){setUploadError(t('carouselMaxImages'));return;}setImages([...images,...incoming.map(item=>item.asset)]);setCaptions([...captions,...incoming.map(item=>item.caption)]);}}>{t('useUploadedMaterials')}</button><div className="ww-carousel-slides">{images.map((image,index)=><div className="ww-carousel-slide" key={index}><CarouselThumbnail asset={image}/><label>{t('carouselCaption',{index:index+1})}<input type="text" value={captions[index]||''} disabled={locked} maxLength={160} onChange={event=>setCaptions(images.map((_,at)=>at===index?event.target.value:captions[at]||''))}/></label><div className="ww-buttons"><button type="button" disabled={locked||index===0} onClick={()=>shift(index,-1)}>↑</button><button type="button" disabled={locked||index===images.length-1} onClick={()=>shift(index,1)}>↓</button><button type="button" disabled={locked} aria-label={t('removeCarouselImage',{index:index+1})} onClick={()=>{setImages(images.filter((_,at)=>at!==index));setCaptions(captions.filter((_,at)=>at!==index));}}>{t('removeIllustration')}</button></div></div>)}</div><p className="ww-help">{t('carouselImageHint')}</p></>}
     {uploadError&&<p role="alert" className="ww-warn">{uploadError}</p>}{uploading&&<p role="status" className="ww-help">{t('imageWorking')}</p>}
     <div className="ww-buttons"><button type="button" disabled={locked||(mode==='text'?lines.some(line=>!line.trim()):images.length<2)} onClick={()=>void actions.applyAnimation({mode,lines,images,captions,style,holdMs})}>{t(draft.headerAnimation?'updateAnimation':'generateAnimation')}</button>{draft.headerAnimation&&<button type="button" disabled={locked} onClick={actions.removeAnimation}>{t('removeAnimation')}</button>}</div>
     <p className="ww-help">{t('animationHandoff')}</p>
@@ -428,9 +450,9 @@ function DraftLibrary({state,actions,t}) {
 function Panel({ actions, t }) {
   const state = useSyncExternalStore(actions.subscribe, actions.getSnapshot, actions.getSnapshot);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const hasInput = !!state.brief.trim() || state.sources.length > 0 || Object.values(state.input).some(value => value.trim());
-  const hasMaterial = state.input.body.trim().length > 0 || state.sources.some(x => x.text);
-  const hasBody = hasMaterial || !!state.brief.trim();
+  const hasInput = !!state.brief.trim() || state.sources.length > 0 || state.imageMaterials.length > 0 || Object.values(state.input).some(value => value.trim());
+  const hasMaterial = state.input.body.trim().length > 0 || state.sources.some(x => x.text) || state.imageMaterials.some(item=>item.caption.trim());
+  const hasBody = hasMaterial || !!state.brief.trim() || state.preferences.visualReference&&state.imageMaterials.length>0;
   const longBody = state.input.body.length > MAX_BODY_LENGTH;
   const stale = state.draft !== null && state.inputVersion !== state.appliedVersion;
   const inferredOverflow = !stale && state.draft && Object.entries(FIELD_LIMITS).some(([field, limit]) => characterCount(state.draft[field]) > limit);
@@ -448,8 +470,8 @@ function Panel({ actions, t }) {
     {!settingsOpen && state.feedback?.key === 'settingsSaved' && <p className="ww-feedback ww-saved-banner" role="status">{t('settingsSaved')}</p>}
     <div className="ww-columns"><section className="ww-panel ww-editor" aria-labelledby="ww-edit-title"><div className="ww-panel-head"><div><div className="ww-section-label"><span>01</span><h2 id="ww-edit-title">{t('edit')}</h2></div><p className="ww-help">{t('editHint')}</p></div><button type="button" disabled={hasInput || !!state.resultEdit} onClick={() => actions.loadExample(examples[t('language') === 'en' ? 'en' : 'zh'])}>{t('example')} ↗</button></div>
       <form className="ww-form" onSubmit={submit}><div className="ww-field ww-brief"><label htmlFor="ww-brief">{t('articleTopic')}<span>{t('topicHint')}</span></label><textarea id="ww-brief" value={state.brief} maxLength={4000} disabled={!!state.resultEdit} rows={2} onChange={event => actions.setBrief(event.target.value)} placeholder={t('topicPlaceholder')}/></div><Sources {...{ state, actions, t }}/><Field id="body" value={state.input.body} multiline disabled={!!state.resultEdit} {...{ t, actions }}/><p className="ww-help" id="ww-body-help">{t('bodyHelp')} · {characterCount(state.input.body)} {t('characters')}</p>
-        <Field id="title" value={state.input.title} disabled={!!state.resultEdit} {...{ t, actions }}/><Field id="author" value={state.input.author} disabled={!!state.resultEdit} {...{ t, actions }}/><Field id="summary" value={state.input.summary} multiline disabled={!!state.resultEdit} {...{ t, actions }}/>
-        <Preferences {...{ state, actions, t }}/>{longBody && <p className="ww-warn" role="status">{t('bodyTooLong')}</p>}
+        <ImageMaterials {...{state,actions,t}}/><Field id="title" value={state.input.title} disabled={!!state.resultEdit} {...{ t, actions }}/><TitleSuggestions {...{state,actions,t}}/><Field id="author" value={state.input.author} disabled={!!state.resultEdit} {...{ t, actions }}/><Field id="summary" value={state.input.summary} multiline disabled={!!state.resultEdit} {...{ t, actions }}/>
+        <Preferences {...{ state, actions, t }}/>{!hasBody&&<p className="ww-help">{t('minimumMaterialHint')}</p>}{longBody && <p className="ww-warn" role="status">{t('bodyTooLong')}</p>}
         <button className="ww-primary ww-generate" type="submit" disabled={state.configLoading || !!state.configLoadIssue || state.configSaving || !hasBody || longBody || state.busy || !!state.photoBusy || !!state.resultEdit || state.sourceBusy}><span aria-hidden="true">✦</span> {t(state.busy ? 'generating' : stale ? 'regenerate' : 'generate')} <span aria-hidden="true">→</span></button>
         <button className="ww-format-original" type="button" disabled={!hasMaterial || longBody || state.busy || !!state.photoBusy || !!state.resultEdit || state.sourceBusy} onClick={() => void actions.formatOriginal()}>{t('formatOriginal')}</button>
         {inputNotices.length > 0 && <ul className="ww-notices" role="status">{inputNotices.map(key => <li key={key}>{t(key)}</li>)}</ul>}{inferredOverflow && <p className="ww-warn">{t('overLimit')}</p>}

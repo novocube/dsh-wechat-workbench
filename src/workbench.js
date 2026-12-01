@@ -2,6 +2,7 @@ import { createDraft, EMPTY_INPUT, moveIllustration, parseBody,articlePictures }
 import { DEFAULT_CONFIG, DEFAULT_PREFERENCES, normalizeConfig, normalizePreferences, requireConfig } from './settings.js';
 import { animationInstruction, normalizeHeaderLines,normalizeCarouselConfig, withoutAnimationNotes } from './animation.js';
 import {serializeSavedSnapshot,restoreSavedSnapshot,draftName} from './saved-drafts.js';
+import { MAX_MATERIAL_BYTES, MAX_MATERIAL_IMAGES } from './material-images.js';
 
 /** One editor per plugin instance, independent of the active DSH conversation. */
 export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimation, generateArticle, generateImage, readSources, loadConfig, persistConfig, testModel, draftStorage, config = DEFAULT_CONFIG, preferences = DEFAULT_PREFERENCES, persistSettings = () => {} }) {
@@ -11,17 +12,17 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
     busy: false, photoBusy: null, sourceBusy: false, activity: null, variant: 0, includeIllustration: true,
     configLoading: false, configLoadIssue:null,configSaving: false, configTesting: false, connectionResult: null, artworkErrors: {}, notices: [], feedback: null, error: null, history: [], resultEdit: null, brief: '', sources: [], progress: null, animationRequested: false,
     draftEntries:[],draftSaving:false,draftLoading:false,draftLibraryLoading:false,draftLibraryLoaded:false,draftLibraryIssue:null,draftError:null,savedDraftId:null,savedDraftRevision:null,savedDraftName:'',savedDraftAt:null,contentRevision:0,lastSavedContentRevision:0,
-    editUndoCount:0,editRedoCount:0,
+    editUndoCount:0,editRedoCount:0,imageMaterials:[],autoMetadata:{title:false,summary:false},
   };
   let activeGeneration = null, activePhoto = null, activeSources = null, nextRevision = 0, configRevision = 0, nextEditSession = 0, activeRestore = null, closed = false;
   const listeners = new Set();
-  const contentKeys=['input','brief','sources','preferences','draft','includeIllustration','variant','history'];
+  const contentKeys=['input','brief','sources','imageMaterials','autoMetadata','preferences','draft','includeIllustration','variant','history'];
   const update = patch => { if (closed) return; const changed=contentKeys.some(key=>Object.hasOwn(patch,key)&&patch[key]!==state[key]);state = { ...state, ...patch,contentRevision:state.contentRevision+(changed?1:0) }; listeners.forEach(listener => listener()); };
   let libraryRevision=0;
   let activeLibrary=null;
   const connectionIssue=error=>({status:Number.isInteger(error?.status)?error.status:null,code:['authentication','network','timeout'].includes(error?.code)?error.code:'unavailable'});
   const draftLocked=()=>state.draftSaving||state.draftLoading||state.busy||state.photoBusy||state.sourceBusy||state.resultEdit;
-  const hasWork=()=>!!state.draft||!!state.brief.trim()||state.sources.length>0||Object.values(state.input).some(value=>value.trim());
+  const hasWork=()=>!!state.draft||!!state.brief.trim()||state.sources.length>0||state.imageMaterials.length>0||Object.values(state.input).some(value=>value.trim());
   const hasUnsavedWork=()=>hasWork()&&(state.contentRevision!==state.lastSavedContentRevision||!!state.resultEdit);
   const mergeEntry=entry=>[entry,...state.draftEntries.filter(item=>item.id!==entry.id)].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   const beginProgress = steps => update({progress:{steps,stage:steps[0],completed:[],startedAt:Date.now(),stageStartedAt:Date.now(),detail:null}});
@@ -57,10 +58,14 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
     if (closed || state.busy || state.photoBusy || state.resultEdit || state.sourceBusy || state.draftLoading || state.configSaving || !localOnly&&(state.configLoading||state.configLoadIssue||state.configTesting) || instruction && !current()) return;
     let draft;
     const materials = state.sources.filter(x => x.text);
-    const original = state.input;
-    const sourceInput = { ...original, body: original.body.trim() ? original.body : materials.length ? materials.map(x => `${x.title}\n\n${x.text}`).join('\n\n') : !localOnly ? state.brief : '' };
+    const original = { ...state.input, title: state.autoMetadata.title ? '' : state.input.title, summary: state.autoMetadata.summary ? '' : state.input.summary };
+    const imageMaterials = state.imageMaterials;
+    const imageNotes = imageMaterials.map(item => item.caption.trim()).filter(Boolean).join('\n\n');
+    const sourceInput = { ...original, body: original.body.trim() || (materials.length ? materials.map(x => `${x.title}\n\n${x.text}`).join('\n\n') : '') || imageNotes || (!localOnly ? state.brief || (imageMaterials.length && state.preferences.visualReference ? '根据图片素材创作文章' : '') : '') };
     const useAI = !localOnly;
     try {
+      const ownPictures = state.draft?.extraIllustrations?.filter(item => !item.id.startsWith('photo-material-')).length || 0;
+      if (ownPictures + imageMaterials.filter(item => item.useInArticle).length + (state.includeIllustration ? 1 : 0) > 12) throw new Error('正文图片超过 12 张，请减少素材配图或已有插图。');
       draft = createDraft(instruction ? state.draft : sourceInput, ++nextRevision);
       if (useAI) { requireConfig(state.config, false, true); if (!generateArticle) throw new Error('AI 服务尚未连接。'); }
       if (!localOnly && state.preferences.imageMode === 'ai') requireConfig(state.config, true, true);
@@ -77,15 +82,21 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
     try {
       let animationLines=null;
       if (useAI) {
-        const output = await generateArticle({ config, input: instruction ? { title: previous.title, author: previous.author, summary: previous.summary, body: previous.body } : { ...original, body: original.body.trim() ? original.body : state.brief || materials[0]?.title || '' }, preferences, instruction, history, brief: state.brief, sources: materials, signal: controller.signal });
+        const output = await generateArticle({ config, input: instruction ? { title: previous.title, author: previous.author, summary: state.autoMetadata.summary ? '' : previous.summary, body: previous.body } : { ...original, body: original.body.trim() ? original.body : state.brief || materials[0]?.title || imageNotes || '' }, preferences, instruction, history, brief: state.brief, sources: materials, imageMaterials, signal: controller.signal });
         if (closed || activeGeneration !== controller) return;
-        const source = instruction ? output : { ...output, ...Object.fromEntries(['title','author','summary'].filter(key => state.input[key].trim()).map(key => [key, state.input[key]])) };
-        draft = { ...createDraft(source, draft.revision), coverPrompt: output.coverPrompt, illustrationPrompt: output.illustrationPrompt };
+        const source = instruction ? { ...output, author: previous.author } : { ...output, ...Object.fromEntries(['title','summary'].filter(key => original[key].trim()).map(key => [key, original[key]])), author: original.author };
+        draft = { ...createDraft(source, draft.revision), coverPrompt: output.coverPrompt, illustrationPrompt: output.illustrationPrompt, ...(output.titleCandidates ? {titleCandidates:output.titleCandidates} : {}), ...(output.writingReview ? {writingReview:output.writingReview} : {}) };
         animationLines=output.headerAnimation?.lines||null;
       }
       stage('layout');
       draft = { ...draft, schemaVersion: 2, preferences, generatedBy: useAI ? 'ai' : 'local', ...(previous?.headerAnimation?{headerAnimation:previous.headerAnimation}:{}) };
       const retained = retainPlacement(draft, previous); draft = retained.draft;
+      const oldExtras = draft.extraIllustrations || [];
+      draft.extraIllustrations = [...oldExtras.filter(item => !item.id.startsWith('photo-material-')), ...imageMaterials.filter(item => item.useInArticle).map((item, index) => {
+        const id = `photo-${item.id}`, existing = oldExtras.find(picture => picture.id === id);
+        const paragraphs = draft.blocks.filter(block => block.type === 'paragraph');
+        return { id, asset: item.asset, after: existing ? existing.after : paragraphs[Math.min(index, paragraphs.length - 1)]?.id || null };
+      })];
       const fallbacks = [], artworkErrors = {};
       const make = kind => {
         const saved = previous?.[kind];
@@ -118,7 +129,7 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
         if (result.status === 'rejected') { notices.push(`${kind}Failed`); artworkErrors[kind] = pictureError(result.reason); }
         else if (fallbacks.includes(`${kind}Fallback`)) notices.push(`${kind}Fallback`);
       }
-      update({ draft: { ...draft, cover: cover.value ?? null, illustration: illustration.value ?? null }, busy: false, activity: null, appliedVersion: inputVersion, notices, artworkErrors,
+      update({ draft: { ...draft, cover: cover.value ?? null, illustration: illustration.value ?? null }, input:{...state.input,title:draft.title,summary:draft.summary},autoMetadata:{title:instruction?state.autoMetadata.title:!original.title.trim(),summary:instruction?state.autoMetadata.summary:!original.summary.trim()}, busy: false, activity: null, appliedVersion: inputVersion, notices, artworkErrors,
         history: instruction ? [...history, { role: 'user', text: instruction }, { role: 'assistant', text: '已更新成稿，请核对事实与配图。', revision: draft.revision }].slice(-16) : [],
       });
     } catch (error) {
@@ -185,6 +196,20 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
       const patch={illustration:primary,extraIllustrations:extras};if(editing)commitEdit({...target,...patch,includeIllustration:!!primary,artworkRevision:target.artworkRevision+1});else update({draft:bump(target,patch),includeIllustration:!!primary});update({feedback:{key:'photoReplaced'}});
     }catch(error){if(!closed&&activePhoto===controller)update({error:pictureError(error)});}finally{if(activePhoto===controller){activePhoto=null;update({photoBusy:null});}}
   };
+  const uploadMaterials = async files => {
+    if (closed || state.busy || state.photoBusy || state.sourceBusy || state.resultEdit || state.draftLoading || !files?.length) return;
+    if (state.imageMaterials.length + files.length > MAX_MATERIAL_IMAGES) { update({error:'图片素材最多 8 张。'}); return; }
+    const controller = new AbortController(); activePhoto = controller;
+    update({photoBusy:'materials',error:null});
+    try {
+      const images = [];
+      for (const file of files) images.push(await readArtworkFile(file,{signal:controller.signal}));
+      if (closed || activePhoto !== controller) return;
+      if ([...state.imageMaterials.map(item=>item.asset),...images].reduce((total,asset)=>total+asset.blob.size,0)>MAX_MATERIAL_BYTES) throw new Error('图片素材合计不能超过 16 MiB。');
+      update({imageMaterials:[...state.imageMaterials,...images.map(asset=>({id:`material-${crypto.randomUUID()}`,asset,caption:'',useInArticle:true}))],inputVersion:state.inputVersion+1,feedback:{key:'materialsUploaded'}});
+    } catch(error) { if(!closed&&activePhoto===controller)update({error:pictureError(error)}); }
+    finally { if(activePhoto===controller){activePhoto=null;update({photoBusy:null});} }
+  };
   return {
     getSnapshot: () => state,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
@@ -210,7 +235,7 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
         const record=await draftStorage.get(id);if(closed)return false;
         if(state.contentRevision!==version)throw new Error('读取草稿期间有新的修改，当前内容已保留，请重新打开。');
         const restored=restoreSavedSnapshot(record.snapshot,++nextRevision),inputVersion=state.inputVersion+1;
-        cancel();update({input:restored.input,brief:restored.brief,sources:restored.sources,preferences:restored.preferences,draft:restored.draft,includeIllustration:restored.includeIllustration,variant:restored.variant,history:restored.history,inputVersion,appliedVersion:restored.draftCurrent?inputVersion:-1,resultEdit:null,busy:false,photoBusy:null,sourceBusy:false,activity:null,progress:null,notices:[],artworkErrors:{},error:null,savedDraftId:record.id,savedDraftRevision:record.revision,savedDraftName:record.name,savedDraftAt:record.updatedAt,lastSavedContentRevision:state.contentRevision+1,feedback:{key:'draftOpened'}});persist();return true;
+        cancel();update({input:restored.input,brief:restored.brief,sources:restored.sources,imageMaterials:restored.imageMaterials,autoMetadata:restored.autoMetadata,preferences:restored.preferences,draft:restored.draft,includeIllustration:restored.includeIllustration,variant:restored.variant,history:restored.history,inputVersion,appliedVersion:restored.draftCurrent?inputVersion:-1,resultEdit:null,busy:false,photoBusy:null,sourceBusy:false,activity:null,progress:null,notices:[],artworkErrors:{},error:null,savedDraftId:record.id,savedDraftRevision:record.revision,savedDraftName:record.name,savedDraftAt:record.updatedAt,lastSavedContentRevision:state.contentRevision+1,feedback:{key:'draftOpened'}});persist();return true;
       }catch(error){update({draftError:error.message||'草稿打开失败，当前内容已保留。'});return false;}finally{update({draftLoading:false});}
     },
     async renameDraft(id,name,expectedRevision){
@@ -221,8 +246,25 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
       if(!draftStorage||state.draftSaving||state.draftLoading)return false;update({draftSaving:true,draftError:null});
       try{await draftStorage.delete({id,expectedRevision});if(closed)return false;libraryRevision++;update({draftEntries:state.draftEntries.filter(item=>item.id!==id),...(state.savedDraftId===id?{savedDraftId:null,savedDraftRevision:null,savedDraftName:'',savedDraftAt:null,lastSavedContentRevision:-1}:{}),feedback:{key:'draftDeleted'}});return true;}catch(error){update({draftError:error.message||'草稿删除失败，原草稿已保留。'});return false;}finally{update({draftSaving:false});}
     },
-    edit(field, value) { if (state.resultEdit || !Object.hasOwn(EMPTY_INPUT, field) || state.input[field] === value) return; changeInput({ ...state.input, [field]: value }); },
-    loadExample(input) { if (state.resultEdit || state.brief.trim() || state.sources.length || Object.values(state.input).some(value => value.trim())) return false; changeInput({ ...input }); return true; },
+    edit(field, value) { if (state.resultEdit || !Object.hasOwn(EMPTY_INPUT, field) || state.input[field] === value) return; changeInput({ ...state.input, [field]: value }); if(['title','summary'].includes(field))update({autoMetadata:{...state.autoMetadata,[field]:false}}); },
+    loadExample(input) { if (state.resultEdit || state.brief.trim() || state.sources.length || state.imageMaterials.length || Object.values(state.input).some(value => value.trim())) return false; changeInput({ ...input }); return true; },
+    uploadMaterials,
+    editMaterial(id,patch) {
+      if(state.resultEdit||state.draftLoading)return;
+      const item=state.imageMaterials.find(item=>item.id===id);if(!item||typeof patch.caption==='string'&&patch.caption.length>500)return;
+      cancel();update({imageMaterials:state.imageMaterials.map(item=>item.id===id?{...item,...(typeof patch.caption==='string'?{caption:patch.caption}:{}),...(typeof patch.useInArticle==='boolean'?{useInArticle:patch.useInArticle}:{})}:item),inputVersion:state.inputVersion+1,busy:false,photoBusy:null,sourceBusy:false,activity:null,error:null});
+    },
+    removeMaterial(id) { if(state.resultEdit||state.draftLoading)return;cancel();update({imageMaterials:state.imageMaterials.filter(item=>item.id!==id),inputVersion:state.inputVersion+1,busy:false,photoBusy:null,sourceBusy:false,activity:null,error:null}); },
+    async applyTitle(value) {
+      if(!current()||state.photoBusy)return false;const title=value.trim();if(!title||title.length>2000||/[\r\n]/.test(title)){update({error:'请填写有效标题。'});return false;}
+      const controller=new AbortController();activePhoto=controller;const previous=state.draft;update({photoBusy:'title',error:null});
+      try {
+        const cover=previous.cover?.source==='template'?await renderArtwork({kind:'cover',title,preferences:state.preferences,signal:controller.signal}):previous.cover;
+        if(closed||activePhoto!==controller)return false;
+        const version=state.inputVersion+1;update({draft:bump(previous,{title,cover}),input:{...state.input,title},autoMetadata:{...state.autoMetadata,title:false},inputVersion:version,appliedVersion:version,feedback:{key:'titleApplied'}});return true;
+      } catch(error) { if(activePhoto===controller)update({error:pictureError(error)});return false; }
+      finally { if(activePhoto===controller){activePhoto=null;update({photoBusy:null});} }
+    },
     setBrief(brief) { if (state.resultEdit || brief.length > 4000) return; cancel(); update({ brief, inputVersion: state.inputVersion + 1, busy: false, photoBusy: null, sourceBusy: false, activity: null, error: null }); },
     async readSources(values) {
       if (state.resultEdit || state.sourceBusy || !readSources) return;
@@ -332,7 +374,8 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
         if (closed || activeGeneration !== controller || state.resultEdit?.sessionId !== edit.sessionId) return;
         activeGeneration = null;
       }
-      clearEditHistory();update({ draft: next, resultEdit: null,variant:edit.variant,editUndoCount:0,editRedoCount:0, busy: false, activity: null, includeIllustration: edit.includeIllustration, artworkErrors: edit.artworkErrors, notices: [...edit.notices.filter(key => key !== 'coverFailed' || !next.cover), ...(!next.cover && !edit.notices.includes('coverFailed') ? ['coverFailed'] : [])], feedback: { key: 'resultSaved' }, error: null });
+      if(previous.body!==next.body)delete next.writingReview;
+      clearEditHistory();update({ draft: next, input:{...state.input,title:next.title,summary:next.summary,author:next.author},autoMetadata:{title:previous.title===next.title&&state.autoMetadata.title,summary:previous.summary===next.summary&&state.autoMetadata.summary},resultEdit: null,variant:edit.variant,editUndoCount:0,editRedoCount:0, busy: false, activity: null, includeIllustration: edit.includeIllustration, artworkErrors: edit.artworkErrors, notices: [...edit.notices.filter(key => key !== 'coverFailed' || !next.cover), ...(!next.cover && !edit.notices.includes('coverFailed') ? ['coverFailed'] : [])], feedback: { key: 'resultSaved' }, error: null });
     },
     replacePhoto,
     uploadPhotos,

@@ -1,0 +1,28 @@
+# Bundled writing skill
+
+The plugin includes `skills/humanizer-zh/SKILL.md` from
+[op7418/Humanizer-zh](https://github.com/op7418/Humanizer-zh), pinned to
+`f4518a8eab97b8bfebc66a89d34320a89bef6930` (2026-09-23).
+The upstream skill is included unchanged. Copyright (c) 2026 歸藏.
+Its full MIT license is included at `skills/humanizer-zh/LICENSE`.
+The MIT notice for the credited upstream Humanizer is also retained at
+`skills/humanizer-zh/LICENSE.upstream-humanizer` (Copyright 2025 Siqi Chen).
+
+The skill credits [blader/humanizer](https://github.com/blader/humanizer),
+[Humanizer-zh PR 39](https://github.com/op7418/Humanizer-zh/pull/39),
+[hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop), and
+Wikipedia's writing observations. These references are retained in the skill.
+The workbench adds its own structured-output adapter and preservation checks.
+It does not claim endorsement by the upstream authors or authorship detection.
+
+Selection for Chinese WeChat articles:
+
+| Project | License reviewed | Assessment |
+| --- | --- | --- |
+| [lieflat-less-ai-tone](https://github.com/larashero3-dotcom/lieflat-less-ai-tone/blob/fe77df00a27cf94428632ad449a4aecdcb83db41/LICENSE) | CC BY-NC 4.0 | Public license restricts commercial use; not bundled. |
+| [blader/humanizer](https://github.com/blader/humanizer/blob/main/LICENSE) | MIT | Useful upstream, predominantly English teaching examples; Chinese adaptation preferable here. |
+| [op7418/Humanizer-zh](https://github.com/op7418/Humanizer-zh/blob/f4518a8eab97b8bfebc66a89d34320a89bef6930/LICENSE) | MIT | Selected: Chinese examples, 31 contextual checks, explicit factual and register preservation, no extra runtime dependencies. |
+
+This is a source/license and integration-fit assessment, not an empirical
+ranking of editing quality. Actual Chinese article editing is checked using
+the configured model; users still review the resulting facts and wording.
