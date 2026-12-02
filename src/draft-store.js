@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {defineDomain,domainTable} from '@deepseek-ai/dsh-storage-domain';
+import {defineDomain,domainTable} from './domain-spec.js';
 import {normalizeSavedSnapshot,draftName,snapshotBytes,MAX_DRAFTS,MAX_LIBRARY_BYTES} from './saved-drafts.js';
 
 const record=z.object({id:z.string().uuid(),name:z.string().transform(draftName),revision:z.number().int().positive(),createdAt:z.string().datetime(),updatedAt:z.string().datetime(),snapshot:z.unknown().transform(normalizeSavedSnapshot),bytes:z.number().int().nonnegative()});

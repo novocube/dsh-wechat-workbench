@@ -26,3 +26,20 @@ Selection for Chinese WeChat articles:
 This is a source/license and integration-fit assessment, not an empirical
 ranking of editing quality. Actual Chinese article editing is checked using
 the configured model; users still review the resulting facts and wording.
+
+# Vendored domain spec builders (W53)
+
+`src/domain-spec.js` contains a verbatim copy of the two declarative spec
+builders `domainTable` and `defineDomain` from
+`@deepseek-ai/dsh-storage-domain` `0.2.2-rc.5` (`src/spec.ts`, MIT License,
+Copyright (c) 2026 DeepSeek), plus the `UNIT_NAME_RE` pattern from
+`@deepseek-ai/dsh-storage` `0.2.2-rc.5`.
+
+Only the declaration-time validation is vendored. The domain runtime
+(`open`, tables, events, file layout) is not duplicated: it remains the
+native DSH service injected as `ctx.storageDomain`. The vendored copy exists
+so the host bundle has zero runtime npm dependencies and installs of this
+package survive dependency pruning under any install method.
+Behavioral equivalence with the pinned upstream version is enforced by
+`test/domain-spec.test.js`; the file must be re-synced if the pinned
+`@deepseek-ai/dsh-storage-domain` version changes.
