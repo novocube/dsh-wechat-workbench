@@ -54,19 +54,22 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
     if(state.busy)return;const from=redo?editFuture:editPast,to=redo?editPast:editFuture;if(!from.length)return;to.push(state.resultEdit);const previous=from.pop();editGroup=null;
     update({resultEdit:{...previous,sessionId:state.resultEdit.sessionId,artworkRevision:state.resultEdit.artworkRevision+1},editUndoCount:editPast.length,editRedoCount:editFuture.length,error:null,feedback:null});
   };
-  const runGeneration = async (instruction = '', localOnly = false) => {
+  const runGeneration = async (instruction = '', localOnly = false, verbatim = false) => {
     if (closed || state.busy || state.photoBusy || state.resultEdit || state.sourceBusy || state.draftLoading || state.configSaving || !localOnly&&(state.configLoading||state.configLoadIssue||state.configTesting) || instruction && !current()) return;
+    if (verbatim && !state.draft) return;
     let draft;
     const materials = state.sources.filter(x => x.text);
     const original = { ...state.input, title: state.autoMetadata.title ? '' : state.input.title, summary: state.autoMetadata.summary ? '' : state.input.summary };
-    const imageMaterials = state.imageMaterials;
+    // W54: 只排版（verbatim）只以已确认成稿为内容源，不从左侧拉入新的图片素材。
+    const imageMaterials = verbatim ? [] : state.imageMaterials;
     const imageNotes = imageMaterials.map(item => item.caption.trim()).filter(Boolean).join('\n\n');
     const sourceInput = { ...original, body: original.body.trim() || (materials.length ? materials.map(x => `${x.title}\n\n${x.text}`).join('\n\n') : '') || imageNotes || (!localOnly ? state.brief || (imageMaterials.length && state.preferences.visualReference ? '根据图片素材创作文章' : '') : '') };
     const useAI = !localOnly;
     try {
       const ownPictures = state.draft?.extraIllustrations?.filter(item => !item.id.startsWith('photo-material-')).length || 0;
       if (ownPictures + imageMaterials.filter(item => item.useInArticle).length + (state.includeIllustration ? 1 : 0) > 12) throw new Error('正文图片超过 12 张，请减少素材配图或已有插图。');
-      draft = createDraft(instruction ? state.draft : sourceInput, ++nextRevision);
+      // W54: verbatim 不走 createDraft 的标题/摘要派生与字段归一，已确认字段原样保留。
+      draft = verbatim ? { ...state.draft, revision: ++nextRevision } : createDraft(instruction ? state.draft : sourceInput, ++nextRevision);
       if (useAI) { requireConfig(state.config, false, true); if (!generateArticle) throw new Error('AI 服务尚未连接。'); }
       if (!localOnly && state.preferences.imageMode === 'ai') requireConfig(state.config, true, true);
     } catch (error) {
@@ -89,7 +92,7 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
         animationLines=output.headerAnimation?.lines||null;
       }
       stage('layout');
-      draft = { ...draft, schemaVersion: 2, preferences, generatedBy: useAI ? 'ai' : 'local', ...(previous?.headerAnimation?{headerAnimation:previous.headerAnimation}:{}) };
+      draft = { ...draft, schemaVersion: 2, preferences, generatedBy: useAI ? 'ai' : 'local', ...(verbatim ? { verbatim: true } : {}), ...(previous?.headerAnimation?{headerAnimation:previous.headerAnimation}:{}) };
       const retained = retainPlacement(draft, previous); draft = retained.draft;
       const oldExtras = draft.extraIllustrations || [];
       draft.extraIllustrations = [...oldExtras.filter(item => !item.id.startsWith('photo-material-')), ...imageMaterials.filter(item => item.useInArticle).map((item, index) => {
@@ -129,7 +132,8 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
         if (result.status === 'rejected') { notices.push(`${kind}Failed`); artworkErrors[kind] = pictureError(result.reason); }
         else if (fallbacks.includes(`${kind}Fallback`)) notices.push(`${kind}Fallback`);
       }
-      update({ draft: { ...draft, cover: cover.value ?? null, illustration: illustration.value ?? null }, input:{...state.input,title:draft.title,summary:draft.summary},autoMetadata:{title:instruction?state.autoMetadata.title:!original.title.trim(),summary:instruction?state.autoMetadata.summary:!original.summary.trim()}, busy: false, activity: null, appliedVersion: inputVersion, notices, artworkErrors,
+      // W54: verbatim 不改 appliedVersion（成稿不是左侧素材的产物，主按钮保持「重新生成」语义）；标题/摘要按已确认值处理，不再标记为自动派生。
+      update({ draft: { ...draft, cover: cover.value ?? null, illustration: illustration.value ?? null }, input:{...state.input,title:draft.title,summary:draft.summary},autoMetadata:verbatim?{title:false,summary:false}:{title:instruction?state.autoMetadata.title:!original.title.trim(),summary:instruction?state.autoMetadata.summary:!original.summary.trim()}, busy: false, activity: null, appliedVersion: verbatim ? state.appliedVersion : inputVersion, notices, artworkErrors,
         history: instruction ? [...history, { role: 'user', text: instruction }, { role: 'assistant', text: '已更新成稿，请核对事实与配图。', revision: draft.revision }].slice(-16) : [],
       });
     } catch (error) {
@@ -325,6 +329,7 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
     },
     generate: () => runGeneration(),
     formatOriginal: () => runGeneration('', true),
+    layoutOnly: () => runGeneration('', true, true),
     refine: async instruction => {
       if(!instruction.trim()||instruction.length>4000||!current()||state.photoBusy)return;
       const command=animationInstruction(instruction,{history:state.history,draft:state.draft});

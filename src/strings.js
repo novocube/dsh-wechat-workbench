@@ -130,7 +130,8 @@ Object.assign(zh, { articleTopic: '创作主题 / 写作要求', topicHint: 'AI 
 Object.assign(en, { articleTopic: 'Article topic / writing brief', topicHint: 'AI organizes material around your topic', topicPlaceholder: 'For example: how AI changes customer service, for enterprise leaders, focusing on practical value.', sourceLinks: 'Reference links', sourceLinkHint: 'Optional · Up to 4', readSources: 'Read sources', sourcePrivacy: 'One public HTTPS page per line. Read only when clicked. Paste text if a page cannot be read.', readingSources: 'Reading reference material…', removeSource: 'Remove source', sourcesRead: 'Source reading finished. Review the content and reading status.', sourceTruncated: 'First 12,000 characters', viewSource: 'View extracted text' });
 
 Object.assign(zh, {
-  generate: '整理正文并生成图文', regenerate: '整理修改并重新生成', formatOriginal: '仅排原文（不改写）',
+  generate: '整理正文并生成图文', regenerate: '整理修改并重新生成', formatOriginal: '仅排原文（不改写）', formatOriginalHint: '以左侧素材在本地排版，不调用模型；不增删文字。', layoutOnly: '只排版（文字保持不变）', layoutOnlyHint: '以当前已确认成稿重新排版：标题、作者、摘要和正文逐字保留，不调用模型、不读取左侧素材；封面与正文图使用模板或已上传图片。',
+  verbatimDraft: '只排版 · 文字未改动',
   editorialHint: '先读懂素材，再写成文章：AI 会围绕主题去重、理顺逻辑、修正语句并衔接段落，之后再排版与配图。',
   body: '正文素材 / 草稿', bodyPlaceholder: '粘贴草稿、笔记或零散信息，不必先整理成文。\n\nAI 会结合主题、风格和读者，把素材编辑成一篇通顺的公众号文章。',
   bodyHelp: '可贴草稿、片段或 Markdown。主按钮会调用模型整理正文；仅排原文不会改写。',
@@ -138,7 +139,8 @@ Object.assign(zh, {
   localDraft: '仅排原文 · 未经 AI 整理',
 });
 Object.assign(en, {
-  generate: 'Edit draft and create article', regenerate: 'Edit changes and regenerate', formatOriginal: 'Format original (no rewriting)',
+  generate: 'Edit draft and create article', regenerate: 'Edit changes and regenerate', formatOriginal: 'Format original (no rewriting)', formatOriginalHint: 'Local layout of the material on the left without model calls; no text is added or removed.', layoutOnly: 'Layout only (text unchanged)', layoutOnlyHint: 'Re-layout from the confirmed article: title, author, summary and body stay character-identical, no model calls and the left material is not read; cover and illustration use templates or uploaded images.',
+  verbatimDraft: 'Layout only · text unchanged',
   editorialHint: 'AI reviews rough material, removes repetition, reorganizes the narrative and connects paragraphs around your topic before formatting and artwork.',
   body: 'Source text / rough draft', bodyPlaceholder: 'Paste a rough draft, notes or fragments.\n\nAI will organize and edit them into a coherent article for your topic, style and audience.',
   bodyHelp: 'Rough text, fragments and Markdown are welcome. The main button edits with AI; formatting the original does not rewrite it.',
