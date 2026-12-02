@@ -1,6 +1,6 @@
 {
   "name": "@novocube/dsh-wechat-workbench",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "description": "A light editorial studio with configurable AI writing, source materials, editable articles and WeChat handoff.",
   "type": "module",
   "exports": {

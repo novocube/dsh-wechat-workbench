@@ -1314,7 +1314,7 @@ function normalizeSavedSnapshot(value) {
     const raw = value.draft, plain = fields(raw);
     createDraft(plain, 0);
     const after = raw.illustrationAfter === null ? null : text(raw.illustrationAfter, 16, "\u63D2\u56FE\u4F4D\u7F6E");
-    draft = { ...plain, preferences: normalizePreferences(raw.preferences), generatedBy: raw.generatedBy === "ai" ? "ai" : "local", illustrationAfter: after, cover: media(raw.cover), illustration: media(raw.illustration), headerAnimation: media(raw.headerAnimation, true), coverPrompt: text(raw.coverPrompt ?? "", 4e3, "\u5C01\u9762\u63D0\u793A"), illustrationPrompt: text(raw.illustrationPrompt ?? "", 4e3, "\u914D\u56FE\u63D0\u793A") };
+    draft = { ...plain, preferences: normalizePreferences(raw.preferences), generatedBy: raw.generatedBy === "ai" ? "ai" : "local", ...raw.verbatim === true ? { verbatim: true } : {}, illustrationAfter: after, cover: media(raw.cover), illustration: media(raw.illustration), headerAnimation: media(raw.headerAnimation, true), coverPrompt: text(raw.coverPrompt ?? "", 4e3, "\u5C01\u9762\u63D0\u793A"), illustrationPrompt: text(raw.illustrationPrompt ?? "", 4e3, "\u914D\u56FE\u63D0\u793A") };
     if (raw.titleCandidates !== void 0) draft.titleCandidates = normalizeTitleCandidates(raw.titleCandidates);
     if (raw.writingReview !== void 0) draft.writingReview = normalizeWritingReview(raw.writingReview);
     if (raw.extraIllustrations !== void 0) {
