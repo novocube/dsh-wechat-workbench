@@ -5,12 +5,12 @@ import {serializeSavedSnapshot,restoreSavedSnapshot,draftName} from './saved-dra
 import { MAX_MATERIAL_BYTES, MAX_MATERIAL_IMAGES } from './material-images.js';
 
 /** One editor per plugin instance, independent of the active DSH conversation. */
-export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimation, generateArticle, generateImage, readSources, loadConfig, persistConfig, testModel, draftStorage, config = DEFAULT_CONFIG, preferences = DEFAULT_PREFERENCES, persistSettings = () => {} }) {
+export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimation, generateArticle, generateImage, readSources, loadConfig, loadDshDefault, persistConfig, testModel, draftStorage, config = DEFAULT_CONFIG, preferences = DEFAULT_PREFERENCES, persistSettings = () => {} }) {
   let state = {
     input: EMPTY_INPUT, inputVersion: 0, appliedVersion: -1, draft: null,
     config: normalizeConfig(config), preferences: normalizePreferences(preferences),
     busy: false, photoBusy: null, sourceBusy: false, activity: null, variant: 0, includeIllustration: true,
-    configLoading: false, configLoadIssue:null,configSaving: false, configTesting: false, connectionResult: null, artworkErrors: {}, notices: [], feedback: null, error: null, history: [], resultEdit: null, brief: '', sources: [], progress: null, animationRequested: false,
+    configLoading: false, configLoadIssue:null,configSaving: false, configTesting: false, connectionResult: null, dshDefault: null, artworkErrors: {}, notices: [], feedback: null, error: null, history: [], resultEdit: null, brief: '', sources: [], progress: null, animationRequested: false,
     draftEntries:[],draftSaving:false,draftLoading:false,draftLibraryLoading:false,draftLibraryLoaded:false,draftLibraryIssue:null,draftError:null,savedDraftId:null,savedDraftRevision:null,savedDraftName:'',savedDraftAt:null,contentRevision:0,lastSavedContentRevision:0,
     editUndoCount:0,editRedoCount:0,imageMaterials:[],autoMetadata:{title:false,summary:false},
   };
@@ -70,7 +70,11 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
       if (ownPictures + imageMaterials.filter(item => item.useInArticle).length + (state.includeIllustration ? 1 : 0) > 12) throw new Error('正文图片超过 12 张，请减少素材配图或已有插图。');
       // W54: verbatim 不走 createDraft 的标题/摘要派生与字段归一，已确认字段原样保留。
       draft = verbatim ? { ...state.draft, revision: ++nextRevision } : createDraft(instruction ? state.draft : sourceInput, ++nextRevision);
-      if (useAI) { requireConfig(state.config, false, true); if (!generateArticle) throw new Error('AI 服务尚未连接。'); }
+      if (useAI) {
+        // W55: 用户未配置文字 Token 时，允许回退到 Host 解析出的 DSH 配置模型。
+        try { requireConfig(state.config, false, true); } catch (error) { if (state.dshDefault?.available !== true) throw error; }
+        if (!generateArticle) throw new Error('AI 服务尚未连接。');
+      }
       if (!localOnly && state.preferences.imageMode === 'ai') requireConfig(state.config, true, true);
     } catch (error) {
       update(error.message === 'empty-body' || error instanceof RangeError ? { notices: [error instanceof RangeError ? 'bodyTooLong' : 'bodyRequired'], error: null } : { error: error.message }); return;
@@ -85,7 +89,7 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
     try {
       let animationLines=null;
       if (useAI) {
-        const output = await generateArticle({ config, input: instruction ? { title: previous.title, author: previous.author, summary: state.autoMetadata.summary ? '' : previous.summary, body: previous.body } : { ...original, body: original.body.trim() ? original.body : state.brief || materials[0]?.title || imageNotes || '' }, preferences, instruction, history, brief: state.brief, sources: materials, imageMaterials, signal: controller.signal });
+        const output = await generateArticle({ config, dshDefaultAvailable: state.dshDefault?.available === true, input: instruction ? { title: previous.title, author: previous.author, summary: state.autoMetadata.summary ? '' : previous.summary, body: previous.body } : { ...original, body: original.body.trim() ? original.body : state.brief || materials[0]?.title || imageNotes || '' }, preferences, instruction, history, brief: state.brief, sources: materials, imageMaterials, signal: controller.signal });
         if (closed || activeGeneration !== controller) return;
         const source = instruction ? { ...output, author: previous.author } : { ...output, ...Object.fromEntries(['title','summary'].filter(key => original[key].trim()).map(key => [key, original[key]])), author: original.author };
         draft = { ...createDraft(source, draft.revision), coverPrompt: output.coverPrompt, illustrationPrompt: output.illustrationPrompt, ...(output.titleCandidates ? {titleCandidates:output.titleCandidates} : {}), ...(output.writingReview ? {writingReview:output.writingReview} : {}) };
@@ -287,6 +291,12 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
     },
     removeSource(url) { if (state.resultEdit) return; cancel(); update({ sources: state.sources.filter(x => x.url !== url), inputVersion: state.inputVersion + 1, busy: false, photoBusy: null, sourceBusy: false, activity: null, error: null }); },
     setPreferences(patch) { if (state.resultEdit) return; cancel(); update({ preferences: normalizePreferences({ ...state.preferences, ...patch }), inputVersion: state.inputVersion + 1, busy: false, photoBusy: null, sourceBusy: false, activity: null, feedback: null, error: null }); persist(); },
+    // W55: 探测 DSH 自身配置的文字模型（只读，失败静默——回退手动配置）。
+    async refreshDshDefault() {
+      if (!loadDshDefault) return;
+      try { const data = await loadDshDefault({}); if (!closed) update({ dshDefault: data && typeof data.available === 'boolean' ? data : null }); }
+      catch { if (!closed) update({ dshDefault: null }); }
+    },
     async restoreConfig() {
       if (!loadConfig || state.configSaving) return;
       activeRestore?.abort();
@@ -317,10 +327,10 @@ export function createWorkbench({ renderArtwork, readArtworkFile, renderAnimatio
     },
     async testConnection() {
       if (state.configSaving || state.configTesting || !testModel) return false;
-      try { requireConfig(state.config, false, true); } catch (error) { update({ error: error.message }); return false; }
+      try { requireConfig(state.config, false, true); } catch (error) { if (state.dshDefault?.available !== true) { update({ error: error.message }); return false; } }
       update({ configTesting: true, connectionResult: null, error: null });
       try {
-        const result = await testModel({ config: state.config });
+        const result = await testModel({ config: state.config, dshDefaultAvailable: state.dshDefault?.available === true });
         if (closed) return false;
         if (!result?.connected || typeof result.model !== 'string' || !Number.isFinite(result.latencyMs)) throw new Error('模型连接测试没有返回有效结果。');
         update({ connectionResult: result }); return true;

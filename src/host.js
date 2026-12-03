@@ -5,11 +5,23 @@ import { createVault } from './vault.js';
 import {createDraftStore} from './draft-store.js';
 import {MAX_DRAFT_BYTES} from './saved-drafts.js';
 import { generateEditorialArticle } from './writing-skill.js';
+import { readDshModelConfig, publicDshModel } from './dsh-default.js';
 export const inject = ['webServer', 'connection', 'credentials', 'storageDomain'];
 export const API_PREFIX = '/wechat-workbench/api';
 const prefix = `${API_PREFIX}/`;
-export function createHandler(ctx, fetcher = safeFetch, vault = createVault(ctx.credentials), drafts = createDraftStore(ctx.storageDomain)) {
+const DSH_DEFAULT_TTL_MS = 60_000;
+export function createHandler(ctx, fetcher = safeFetch, vault = createVault(ctx.credentials), drafts = createDraftStore(ctx.storageDomain), dshDefaultReader = () => readDshModelConfig({})) {
   const active = new Set();
+  let dshCache = { at: 0, value: null };
+  const dshDefault = () => {
+    const now = Date.now();
+    if (now - dshCache.at >= DSH_DEFAULT_TTL_MS) {
+      let value = null;
+      try { value = dshDefaultReader(); } catch { value = null; }
+      dshCache = { at: now, value };
+    }
+    return dshCache.value;
+  };
   return {
     async handle(req, res) {
       const reply = (status, data) => { if (res.destroyed) return; res.writeHead(status, { 'content-type': 'application/json;charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(JSON.stringify(data)); };
@@ -18,6 +30,7 @@ export function createHandler(ctx, fetcher = safeFetch, vault = createVault(ctx.
         const rejection = await ctx.connection.requestRejection({ headers: req.headers });
         if (rejection) return reply(typeof rejection === 'number' ? rejection : 403, { error: '请从已登录的 DSH 工作台使用模型服务。' });
         const route = new URL(req.url, 'http://dsh.local').pathname;
+        if (route === `${prefix}dsh-default` && req.method === 'GET') return reply(200, publicDshModel(dshDefault()));
         if (route === `${prefix}settings` && req.method === 'GET') return reply(200, { config: await vault.getPublic() });
         if(route===`${prefix}drafts`&&req.method==='GET'){
           try{return reply(200,{drafts:await drafts.list()});}catch{return reply(500,{error:'草稿箱读取失败，原草稿未被改动，请检查 DSH 存储服务。'});}
@@ -46,6 +59,11 @@ export function createHandler(ctx, fetcher = safeFetch, vault = createVault(ctx.
         try {
           if (route.endsWith('settings')) return reply(200, { config: await vault.save(body.config, { useTextTokenForImages: body.useTextTokenForImages === true }) });
           if (!route.endsWith('sources')) effectiveConfig = await vault.resolve(body.config);
+          // W55: 用户没有配置文字 Token 时，默认走 DSH 自身配置的模型（图像默认仍走 ComfyUI 网关，不受影响）。
+          if ((route.endsWith('article') || route.endsWith('test')) && !(typeof effectiveConfig.token === 'string' && effectiveConfig.token)) {
+            const dsh = dshDefault();
+            if (dsh) effectiveConfig = { ...effectiveConfig, protocol: 'openai', baseURL: dsh.baseURL, model: dsh.model, token: dsh.token, dshDefault: true };
+          }
           if (route.endsWith('test')) return reply(200, await testModelRemote({ config: effectiveConfig, signal }, fetcher));
           const value = route.endsWith('sources') ? await readSourcesRemote({ ...body, signal }, fetcher) : route.endsWith('article') ? await generateEditorialArticle({ ...body, config: effectiveConfig, signal }, fetcher) : await generateImageRemote({ ...body, config: effectiveConfig, signal }, fetcher);
           reply(200, value);

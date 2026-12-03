@@ -21,15 +21,16 @@ export function normalizePreferences(value = {}) {
   return { styles: pick(value.styles, STYLES), audiences: pick(value.audiences, AUDIENCES), mode: value.mode === 'local' ? 'local' : 'ai', imageMode: value.imageMode === 'ai' ? 'ai' : 'template', lessAITone: value.lessAITone === true, visualReference: value.visualReference === true };
 }
 export function themeFor(preferences) { return STYLES.find(style => preferences?.styles?.includes(style.id)) || STYLES[0]; }
-export function normalizeBase(value, protocol = 'openai') {
+export function normalizeBase(value, protocol = 'openai', allowHttp = false) {
   let url;
   try { url = new URL(value.trim()); } catch { throw new Error('请填写完整的 HTTPS Base URL。'); }
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Base URL 必须为 HTTPS，且不含账号、查询参数或片段。');
+  // W55: 仅 Host 解析出的 DSH 配置模型允许内网 http（同机信任域）；用户输入始终只收 HTTPS。
+  if ((!allowHttp && url.protocol !== 'https:' || allowHttp && !['https:', 'http:'].includes(url.protocol)) || url.username || url.password || url.search || url.hash) throw new Error(allowHttp ? 'DSH 配置的模型地址无效。' : 'Base URL 必须为 HTTPS，且不含账号、查询参数或片段。');
   url.pathname = url.pathname.replace(/\/+$/, '');
   if (/(^|\.)volces\.com$/i.test(url.hostname) && (url.hostname !== 'ark.cn-beijing.volces.com' || url.pathname !== (protocol === 'anthropic' ? '/api/plan/v1' : '/api/plan/v3') || url.port)) throw new Error('方舟仅允许 https://ark.cn-beijing.volces.com/api/plan/v3，避免额外费用。');
   return url.href.replace(/\/$/, '');
 }
-export function normalizeConfig(value = {}) {
+export function normalizeConfig(value = {}, { allowDshHttp = false } = {}) {
   const config = { ...DEFAULT_CONFIG };
   // Before 0.8 all persisted image settings used OpenAI Images. Interpret the
   // old record without writing it or switching an existing user to the gateway.
@@ -40,7 +41,7 @@ export function normalizeConfig(value = {}) {
   if (!['openai', 'anthropic'].includes(config.protocol)) throw new Error('请选择 OpenAI 或 Anthropic 兼容协议。');
   if (config.protocol === 'anthropic' && config.baseURL.replace(/\/+$/, '') === ARK_BASE) config.baseURL = ARK_BASE.replace('/v3', '/v1');
   if (config.protocol === 'anthropic' && config.baseURL.replace(/\/+$/, '') === ARK_BASE.replace('/v3', '')) config.baseURL += '/v1';
-  config.baseURL = normalizeBase(config.baseURL, config.protocol);
+  config.baseURL = normalizeBase(config.baseURL, config.protocol, allowDshHttp);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(config.anthropicVersion)) throw new Error('Anthropic 版本格式应为 YYYY-MM-DD。');
   if (!['2K', '1024x1024', '1536x1024', '1024x1536'].includes(config.imageSize)) throw new Error('请选择受支持的图片尺寸。');
   if (!['comfyui', 'openai'].includes(config.imageBackend)) throw new Error('请选择受支持的图片后端。');
@@ -57,7 +58,8 @@ export function normalizeConfig(value = {}) {
   return config;
 }
 export function requireConfig(config, image = false, allowSaved = false) {
-  const normalized = normalizeConfig(config);
+  // W55: 带 dshDefault 标记的配置由 Host 从 DSH 自身配置解析而来，允许其内网 http 地址。
+  const normalized = normalizeConfig(config, { allowDshHttp: config?.dshDefault === true });
   if (image) {
     if (normalized.imageBackend === 'comfyui') {
       if (!normalized.imageGateway) throw new Error('请在 API 配置中填写图片网关地址。');

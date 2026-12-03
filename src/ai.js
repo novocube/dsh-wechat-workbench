@@ -101,6 +101,11 @@ export function createAI({ fetcher = globalThis.fetch, decodeImage, timeouts = {
     }
   };
   return {
+    dshDefault: async ({ signal } = {}) => {
+      const data = await read('dsh-default', signal);
+      if (typeof data.available !== 'boolean') throw new Error('DSH 默认模型信息无效。');
+      return data;
+    },
     draftStorage:{
       list:async({signal}={})=>{const data=await read('drafts',signal);if(!Array.isArray(data.drafts))throw new Error('草稿箱返回无效列表。');return data.drafts;},
       get:async id=>(await request('drafts',{action:'get',id})).draft,
@@ -110,9 +115,17 @@ export function createAI({ fetcher = globalThis.fetch, decodeImage, timeouts = {
     },
     loadConfig: async ({ signal } = {}) => savedConfigResponse(await read('settings',signal)),
     persistConfig: async ({ config, useTextTokenForImages, signal }) => savedConfigResponse(await request('settings', { config, useTextTokenForImages }, signal)),
-    testModel: async ({ config, signal }) => { requireConfig(config, false, true); return request('test', { config }, signal); },
+    testModel: async ({ config, dshDefaultAvailable = false, signal }) => {
+      try { requireConfig(config, false, true); } catch (error) { if (dshDefaultAvailable !== true) throw error; }
+      return request('test', { config }, signal);
+    },
     readSources: async ({ urls, signal }) => request('sources', { urls }, signal),
-    generateArticle: async ({ config, signal, imageMaterials = [], ...context }) => { requireConfig(config, false, true); const images = await packMaterialImages(imageMaterials, context.preferences?.visualReference === true); signal?.throwIfAborted(); return parseArticle(JSON.stringify(await request('article', { config, ...context, imageMaterials: images }, signal))); },
+    generateArticle: async ({ config, dshDefaultAvailable = false, signal, imageMaterials = [], ...context }) => {
+      try { requireConfig(config, false, true); } catch (error) { if (dshDefaultAvailable !== true) throw error; }
+      const images = await packMaterialImages(imageMaterials, context.preferences?.visualReference === true);
+      signal?.throwIfAborted();
+      return parseArticle(JSON.stringify(await request('article', { config, ...context, imageMaterials: images }, signal)));
+    },
     generateImage: async ({ config, signal, ...context }) => {
       requireConfig(config, true, true);
       const data = await request('image', { config, prompt: imagePrompt(context) }, signal);

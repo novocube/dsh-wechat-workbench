@@ -43,3 +43,13 @@ package survive dependency pruning under any install method.
 Behavioral equivalence with the pinned upstream version is enforced by
 `test/domain-spec.test.js`; the file must be re-synced if the pinned
 `@deepseek-ai/dsh-storage-domain` version changes.
+
+# Bundled YAML parser (W55)
+
+`dist/host.js` inlines [yaml](https://github.com/eemeli/yaml) `2.9.1`
+(eemeli/yaml, ISC License) as a build-time devDependency, bundled by esbuild
+with no runtime `node_modules` left behind. It is used only by
+`src/dsh-default.js` to read the local DSH profile's `cordis.yml` /
+`cordis.patch.yml` and resolve the model DSH itself is configured with; no
+user-entered URL or text is parsed with it, and it never leaves the host
+process. The client bundle does not include it.
